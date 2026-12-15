@@ -1,0 +1,152 @@
+<h1>服务拆分</h1>
+<p class="lede">
+  Java 一个、Go 三个、Python 两个，一共 6 个后端进程。拆分的标准不是"多大"，而是"这块活和别块活的形态根本不同"。
+</p>
+
+<h2>六个服务与一个边界</h2>
+<table>
+  <tr>
+    <th>服务</th>
+    <th>语言</th>
+    <th>形态</th>
+    <th>独立进程的理由</th>
+    <th>端口</th>
+  </tr>
+  <tr>
+    <td><code>server</code></td>
+    <td>Java</td>
+    <td>有状态（事务）</td>
+    <td>业务规则、身份、目录、WS 都靠它，必须是一个事务边界</td>
+    <td>8080</td>
+  </tr>
+  <tr>
+    <td><code>cloud</code></td>
+    <td>Go</td>
+    <td>有状态（元数据）</td>
+    <td>字节流不经过 Java；内存占用与并发模型完全不同</td>
+    <td>8081</td>
+  </tr>
+  <tr>
+    <td><code>git</code></td>
+    <td>Go</td>
+    <td>有状态（内嵌 Gitea）</td>
+    <td>自带 http 服务与 git 协议，只能"包一层"，不能"编进去"</td>
+    <td>8082</td>
+  </tr>
+  <tr>
+    <td><code>agent</code></td>
+    <td>Python</td>
+    <td>有状态（向量库）</td>
+    <td>AI 生态只在 Python；模型调用耗时与 Java 线程模型不匹配</td>
+    <td>8083</td>
+  </tr>
+  <tr>
+    <td><code>tools</code></td>
+    <td>Python</td>
+    <td><b>无状态</b></td>
+    <td>纯算力（PyTorch 推理、图像/文档处理），可横向加实例；挂了不影响主站</td>
+    <td>8084</td>
+  </tr>
+  <tr>
+    <td>前端三站</td>
+    <td>Node</td>
+    <td>纯静态</td>
+    <td>构建产物交给 nginx，运行时无服务</td>
+    <td>5173/5174/5175</td>
+  </tr>
+</table>
+
+<h2>git：包一层，别造一个</h2>
+<figure class="figure">
+  <img src="./diagrams/services-git.svg" alt="代码平台 git 代理四层：web、povgame-git、内嵌 Gitea、裸仓库与库" />
+  <figcaption>git 代理分层：鉴权、租户映射、审计、限流都在 povgame-git，Gitea 只认仓库。</figcaption>
+</figure>
+<table>
+  <tr>
+    <th>允许</th>
+    <th>禁止</th>
+  </tr>
+  <tr>
+    <td>调 Gitea 的 REST 接口（建仓、邀请、列分支、读提交）</td>
+    <td>直接读写 Gitea 的数据库表</td>
+  </tr>
+  <tr>
+    <td>自己维护"租户 → 仓库"映射表（只读 server 的用户/租户）</td>
+    <td>把 Gitea 的用户体系接成平台账号（两套身份会打架）</td>
+  </tr>
+  <tr>
+    <td>转发 git 协议（clone/push）并记录审计</td>
+    <td>重新实现 git 存储格式或自研 diff</td>
+  </tr>
+</table>
+<p>理由：Gitea 升级会改表结构，一旦直连它的库，每次升级都是迁移灾难。REST 是它承诺不变的那一层。</p>
+
+<h2>agent：网关，不是模型</h2>
+<ul>
+  <li>
+    <b>职责</b>：统一模型接入（供应商 Key 只在 agent）、会话与上下文、检索增强（Milvus）、用量计量（<code
+      >povgame_agent</code
+    >
+    库）。
+  </li>
+  <li><b>输入输出</b>：HTTP + SSE 流式；对外只暴露"提问、继续、停止"三种动作。</li>
+  <li><b>不做的</b>：不碰 server 的业务表；要用户/租户信息就从 token 与接口取。</li>
+  <li><b>LangGraph</b> 只用于"多步编排"（检索 → 调模型 → 工具）的流程；单轮问答不套图。</li>
+</ul>
+
+<h2>tools：故意无状态</h2>
+<div class="code">
+  <div class="ln">POST /tools/image/resize { "fileId": "f_123", "w": 800 }</div>
+  <div class="ln">　　→ 从 cloud 拿预签名 URL → 处理 → 回写新 fileId → 返回结果</div>
+  <div class="ln">　　→ 本进程不持有任何业务数据，重启零损失</div>
+</div>
+<p>
+  无状态带来三个好处：可以随意加实例、可以随时重启、出问题只影响"处理任务"不影响登录与对局。代价是每次都要"取文件 →
+  处理→ 回写"，多两次 HTTP——比在内存里传字节便宜。
+</p>
+<div class="note">
+  tools 也是 PyTorch 推理的落点：模型在启动时懒加载，<code>/readyz</code>
+  必须反映"模型是否加载完"，部署后调一次预热接口。模型让容器变大、冷启动变慢，这是"无状态"换来的唯一代价。
+</div>
+
+<h2>服务间怎么通信</h2>
+<table>
+  <tr>
+    <th>方式</th>
+    <th>用在哪</th>
+    <th>不用在哪</th>
+  </tr>
+  <tr>
+    <td>HTTP + JSON</td>
+    <td>所有同步调用（建仓、调 AI、处理文件）</td>
+    <td>高频小消息（那就合并成一个请求）</td>
+  </tr>
+  <tr>
+    <td>预签名 URL</td>
+    <td>服务与对象存储之间传字节</td>
+    <td>业务数据</td>
+  </tr>
+  <tr>
+    <td>数据库表 + 定时扫描</td>
+    <td>真正的异步（如"处理完成后通知"）</td>
+    <td>实时性要求 &lt; 1s 的场景</td>
+  </tr>
+  <tr>
+    <td>WebSocket</td>
+    <td>只有 server ↔ 客户端</td>
+    <td>服务之间（服务间用 HTTP）</td>
+  </tr>
+</table>
+<div class="note">
+  没有 MQ、没有注册中心、没有服务发现：地址写死在配置里，端口是契约。服务少的时候，"能一眼看全"比"能自动发现"值钱得多。
+</div>
+
+<h2>新增一个服务的准入条件</h2>
+<ol>
+  <li>它的技术形态与现有服务<b>根本不同</b>（语言生态、IO 模型、生命周期），不是"代码太多想拆"。</li>
+  <li>它能<b>独立部署、独立重启</b>，挂掉不影响登录与对局。</li>
+  <li>它有自己的库或自己的存储，<b>不读写别人的表</b>。</li>
+  <li>它只通过契约与外界交互，客户端不需要为它改代码（或只加一个新页面）。</li>
+  <li>它有一个明确的端口，并写进「分层与边界」的端口表。</li>
+</ol>
+<p>五条里有一条不满足，就放回 <code>server</code> 的某个包，别拆。</p>

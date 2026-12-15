@@ -1,0 +1,133 @@
+<h1>一次请求的链路</h1>
+<p class="lede">
+  看懂一次建房的完整旅程，就掌握了整个后端的组织方式：过滤器管身份、拦截器管目录、Service 管规则、Mapper
+  管数据、WebSocket 管推送。
+</p>
+
+<h2>完整链路</h2>
+<figure class="figure">
+  <img src="./diagrams/request-chain.svg" alt="一次请求经过的八个阶段，以及每层该做的事" />
+  <figcaption>八个阶段：越靠上越薄，越靠下越少决策；失败码在这一层就确定。</figcaption>
+</figure>
+
+<h2>两道关，一个都不许跳</h2>
+<ul>
+  <li><b>身份关</b>：没有合法 token 直接 20001，业务代码一行都不执行。身份不是"业务逻辑"，是入口条件。</li>
+  <li><b>目录关</b>：登录了不等于能用这个产品。产品是否开通存在 <code>catalog</code>，用拦截器统一判定。</li>
+</ul>
+<div class="note">
+  WebSocket 握手走不到拦截器：<code>/ws/game</code> 必须在握手阶段自己做完这三件事（验
+  token、定租户、查产品开通），否则任何登录用户都能绕过目录直接连进来。
+</div>
+
+<h2>服务端权威：以落子为例</h2>
+<p>客户端只发"我想下在 (7,8)"，其余全部由服务端判定。校验顺序不能变，任何一步失败都不许写库：</p>
+<ol>
+  <li>连接所属房间是否存在、是否还在进行中</li>
+  <li>这次操作的人是不是当前回合的一方（不是你的回合 → 40003）</li>
+  <li>坐标是否在棋盘范围内、该位置是否已有子（40004 / 40006）</li>
+  <li>写入这一手（<code>t_move</code>，靠 <code>uk_room_seq(room_id, seq)</code> 天然幂等，重复帧被唯一键挡掉）</li>
+  <li>判定胜负 / 平局，写 <code>t_record</code> 与统计</li>
+  <li>事务提交后再广播：先落库后推送，顺序反过来会出现"推送成功但没存上"的幽灵棋局</li>
+</ol>
+<p>同一套规则也被"复盘"和"断线重连"复用：房间快照 = 按 <code>seq</code> 重放 <code>t_move</code>，不需要另一份状态。</p>
+
+<h2>跨服务调用</h2>
+<table>
+  <tr>
+    <th>发起方</th>
+    <th>目标</th>
+    <th>怎么调</th>
+    <th>认证</th>
+  </tr>
+  <tr>
+    <td>web / desktop / android / wx / alipay</td>
+    <td>cloud</td>
+    <td>直传：先拿预签名 URL，再 PUT 到对象存储</td>
+    <td>cloud 用自己的 token（同源 JWT）</td>
+  </tr>
+  <tr>
+    <td>cloud / git / agent / tools</td>
+    <td>server</td>
+    <td>HTTP 调 <code>/api/v1/*</code>，或只读 JWKS 自校验</td>
+    <td>RS256 公钥，不共享会话</td>
+  </tr>
+  <tr>
+    <td>server</td>
+    <td>agent / tools</td>
+    <td>HTTP，带 <code>X-Internal-Key</code></td>
+    <td>内网服务密钥，不暴露公网</td>
+  </tr>
+  <tr>
+    <td>agent / tools</td>
+    <td>cloud</td>
+    <td>
+      读：<code>POST /api/v1/internal/files/{fileId}/url</code> 拿预签名；写：
+      <code>POST /api/v1/internal/files</code> 回写 <code>fileId</code>
+    </td>
+    <td><code>X-Internal-Key</code> + <code>X-On-Behalf-Of</code>，不借用户令牌</td>
+  </tr>
+</table>
+<p>
+  没有消息队列、没有 RPC 框架：服务少、调用短，HTTP + 幂等 + 重试就够。真要异步，用 <code>@Async</code> 或"数据库表
+  +定时扫描"，不引 Kafka。
+</p>
+
+<h2>traceId 从哪来到哪去</h2>
+<table>
+  <tr>
+    <th>环节</th>
+    <th>动作</th>
+  </tr>
+  <tr>
+    <td>客户端</td>
+    <td>每个请求生成 <code>X-Request-Id</code>（UUID），失败时把它展示给用户</td>
+  </tr>
+  <tr>
+    <td>过滤器</td>
+    <td>取该头写入 MDC；没有就自己生成</td>
+  </tr>
+  <tr>
+    <td>日志</td>
+    <td>每请求一行：时间 · 方法 · 路径 · userId · 耗时 · code · traceId</td>
+  </tr>
+  <tr>
+    <td>响应</td>
+    <td><code>traceId</code> 回写进响应体，用户截图就能定位</td>
+  </tr>
+</table>
+
+<h2>错误分成三层</h2>
+<table>
+  <tr>
+    <th>层级</th>
+    <th>用什么表达</th>
+    <th>例子</th>
+  </tr>
+  <tr>
+    <td>传输层</td>
+    <td>HTTP 状态码</td>
+    <td>401 未登录、403 禁止、500 服务崩了</td>
+  </tr>
+  <tr>
+    <td>业务层</td>
+    <td><code>code</code> 非 0</td>
+    <td>40003 不是你的回合（HTTP 仍是 200）</td>
+  </tr>
+  <tr>
+    <td>页面层</td>
+    <td><code>message</code></td>
+    <td>直接可弹的中文文案；技术细节只进日志</td>
+  </tr>
+</table>
+<p>业务失败<b>不用</b> HTTP 状态码表达：状态码只有几十个，业务错误有几百种，混用会让网关、监控、客户端都判断错。</p>
+
+<h2>前端只做三件事</h2>
+<ol>
+  <li>
+    <b>加头</b
+    >：<code>Authorization</code>、<code>X-Tenant-Id</code>、<code>X-Client-Platform</code>、<code>X-Request-Id</code>，集中在请求层一处，页面里不许手写。
+  </li>
+  <li><b>解析</b>：<code>code !== 0</code> 抛 <code>BizError(code, message)</code>；页面决定是 toast 还是就地显示。</li>
+  <li><b>自愈</b>：<code>20002</code> token 过期 → 自动 refresh（并发去重，只发一次）→ 重放原请求一次。</li>
+</ol>

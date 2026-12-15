@@ -1,0 +1,308 @@
+<h1>接口契约</h1>
+<p class="lede">
+  六个客户端只共享一份契约。所以这套约定的每一处细节都是"改一次要改六处"的地方——定下来之前多想一想，定下来之后少改。
+</p>
+
+<h2>URL 与方法</h2>
+<table>
+  <tr>
+    <th>规则</th>
+    <th>示例</th>
+    <th>反例</th>
+  </tr>
+  <tr>
+    <td>统一前缀 <code>/api/v1</code></td>
+    <td><code>/api/v1/rooms</code></td>
+    <td><code>/rooms</code></td>
+  </tr>
+  <tr>
+    <td>资源名复数、小写、连字符</td>
+    <td><code>/api/v1/file-versions</code></td>
+    <td><code>/getFileList</code></td>
+  </tr>
+  <tr>
+    <td>动作放进方法，不进路径</td>
+    <td><code>DELETE /rooms/1</code></td>
+    <td><code>/rooms/1/delete</code></td>
+  </tr>
+  <tr>
+    <td>只有<b>非 CRUD 动作</b>才用子路径</td>
+    <td><code>POST /rooms/1/moves</code>（落子）</td>
+    <td><code>POST /doMove</code></td>
+  </tr>
+  <tr>
+    <td>版本只出现在前缀里</td>
+    <td><code>/api/v1</code></td>
+    <td><code>/api/rooms/v2</code></td>
+  </tr>
+  <tr>
+    <td>查询参数用 camelCase</td>
+    <td><code>?pageNum=1&amp;pageSize=20</code></td>
+    <td><code>?page_num</code></td>
+  </tr>
+</table>
+
+<h2>哪个服务在哪个前缀</h2>
+<p> 六个进程各开一个端口，路径前缀相同，但职责不重叠。客户端不需要记住端口，只需要记住"这类接口归谁"。 </p>
+<table>
+  <tr>
+    <th>服务</th>
+    <th>端口</th>
+    <th>前缀</th>
+    <th>管什么</th>
+  </tr>
+  <tr>
+    <td><code>povgame-server</code></td>
+    <td>8080</td>
+    <td><code>/api/v1</code></td>
+    <td>身份、租户、产品目录、各产品业务规则、WS 网关</td>
+  </tr>
+  <tr>
+    <td><code>povgame-cloud</code></td>
+    <td>8081</td>
+    <td><code>/api/v1</code></td>
+    <td>文件、目录、分片、配额（<code>/files/*</code>）</td>
+  </tr>
+  <tr>
+    <td><code>povgame-git</code></td>
+    <td>8082</td>
+    <td><code>/api/v1</code></td>
+    <td>仓库、提交、流水线（<code>/repos/*</code>）</td>
+  </tr>
+  <tr>
+    <td><code>povgame-agent</code></td>
+    <td>8083</td>
+    <td><code>/api/v1</code></td>
+    <td>对话、知识库、用量（<code>/ai/*</code>）</td>
+  </tr>
+  <tr>
+    <td><code>povgame-tools</code></td>
+    <td>8084</td>
+    <td><code>/api/v1</code></td>
+    <td>纯算力推理（<code>/tools/*</code>）</td>
+  </tr>
+</table>
+<p>
+  跨服务调用时<b>不允许</b>在服务端之间透传用户令牌去打另一个服务的业务接口：需要组合的业务放在
+  <code>server</code> 里编排，cloud / agent 只接内部调用（带 <code>X-Internal-Key</code> 与已解析好的
+  <code>tenantId</code>、<code>userId</code>）。理由见「服务拆分」。
+</p>
+<p>
+  这张表回答"归谁"，不回答"请求怎么走到那里"——五个服务共用 <code>/api/v1</code>，具体靠 nginx 按二级路径分流，
+  路由表与配置片段在「网关与部署」。
+</p>
+
+<h2>接口的两种状态</h2>
+<table>
+  <tr>
+    <th>状态</th>
+    <th>含义</th>
+    <th>允许怎么改</th>
+  </tr>
+  <tr>
+    <td><b>草案</b></td>
+    <td>还在设计，可能整体推翻</td>
+    <td>随便改，但要在页面与 OpenAPI 里同时标出来</td>
+  </tr>
+  <tr>
+    <td><b>稳定</b></td>
+    <td>已有客户端在用</td>
+    <td>只能做加法：加可选字段、加新接口；字段改名、类型变、语义变一律不许</td>
+  </tr>
+</table>
+<div class="note">
+  稳定接口要做破坏性变更，只有一条路：<b>开新版本路径</b>（<code>/api/v1</code> → <code>/api/v2</code>）， 旧接口标
+  <code>deprecated</code> 并至少保留一个版本周期。这是唯一能让六个客户端不用同时改的做法。
+</div>
+
+<h2>统一返回包</h2>
+<div class="code">
+  <div class="ln">{</div>
+  <div class="ln" style="padding-left: 2ch">"code": 0,</div>
+  <div class="ln" style="padding-left: 2ch">"message": "ok",</div>
+  <div class="ln" style="padding-left: 2ch">"data": { },</div>
+  <div class="ln" style="padding-left: 2ch">"traceId": "3f2a…"</div>
+  <div class="ln">}</div>
+</div>
+<table>
+  <tr>
+    <th>字段</th>
+    <th>约定</th>
+  </tr>
+  <tr>
+    <td><code>code</code></td>
+    <td>0 = 成功；非 0 = 业务错误（见下表）</td>
+  </tr>
+  <tr>
+    <td><code>message</code></td>
+    <td>可直接展示的中文；不含堆栈、SQL、类名</td>
+  </tr>
+  <tr>
+    <td><code>data</code></td>
+    <td>对象 / 数组 / <code>null</code>；分页见下</td>
+  </tr>
+  <tr>
+    <td><code>traceId</code></td>
+    <td>与日志一致，用户报障时能定位</td>
+  </tr>
+</table>
+
+<h2>分页</h2>
+<div class="code">
+  <div class="ln">{ "list": [], "total": 0, "pageNum": 1, "pageSize": 20 }</div>
+</div>
+<p>
+  一律 1 起算的 <code>pageNum</code>；<code>pageSize</code> 上限 100，超了按 100
+  处理（不报错，避免客户端写死大值）。无限滚动的场景用 <code>cursor</code> 参数另开接口，不和分页混用。
+</p>
+
+<h2>错误码分段</h2>
+<table>
+  <tr>
+    <th>段</th>
+    <th>归属</th>
+    <th>代表</th>
+  </tr>
+  <tr>
+    <td>1xxx</td>
+    <td>通用 / 参数</td>
+    <td>10001 参数错误 · 10002 不支持的媒体类型</td>
+  </tr>
+  <tr>
+    <td>2xxx</td>
+    <td>身份</td>
+    <td>
+      20001 未登录 / token 无效 · 20002 token 过期 · 20003 权限不足 · 20004 账号停用 · 20005 租户不匹配 · 20006
+      产品未开通 · 20007 用户名已存在 · 20008 密码不合规 · 20009 用户名或密码错误 · 20010 账号临时锁定 · 20011
+      刷新令牌无效 · 20012 票据无效
+    </td>
+  </tr>
+  <tr>
+    <td>3xxx</td>
+    <td>文件</td>
+    <td>
+      30001 类型不支持 · 30002 分片缺失 · 30003 配额不足 · 30004 文件过大 · 30005 上传会话失效 · 30006 文件或目录不存在
+      · 30007 无权访问该文件
+    </td>
+  </tr>
+  <tr>
+    <td>4xxx</td>
+    <td>对局</td>
+    <td>
+      40001 房间不存在 · 40002 房间已满 · 40003 不是你的回合 · 40004 坐标非法 · 40005 对局已结束 · 40006 该点已有子
+    </td>
+  </tr>
+  <tr>
+    <td>5xxx</td>
+    <td>办公 / 文档</td>
+    <td>50001 文档不存在 · 50002 版本冲突</td>
+  </tr>
+  <tr>
+    <td>6xxx</td>
+    <td>AI</td>
+    <td> 60001 配额用尽 · 60002 模型超时 · 60003 内容被拦截 · 60004 模型或上游不可用 · 60005 输出解析失败 </td>
+  </tr>
+  <tr>
+    <td>7xxx</td>
+    <td>代码平台</td>
+    <td>70001 仓库不存在 · 70002 无权限 · 70003 流水线失败</td>
+  </tr>
+  <tr>
+    <td>9xxx</td>
+    <td>系统</td>
+    <td>90001 内部错误 · 90002 依赖不可用 · 90003 限流</td>
+  </tr>
+</table>
+<p>新增错误码只在<b>自己那一段</b>往后加，不复用、不回收。<code>code</code> 是契约的一部分，客户端可能按它分支。</p>
+<div class="note">
+  HTTP 状态码只管<b>传输层</b>：<code>401</code> 没带凭证、<code>403</code> 请求被网关挡在路由之外、<code>5xx</code>
+  进程故障。到了业务层，拒绝一律是 HTTP 200 + 非 0 的 <code>code</code>——"没登录"是
+  <code>20001</code>、"越权读别人的文件"是 <code>30007</code>，都不是 403。客户端只按 <code>code</code> 分支，别写
+  <code>if (status === 403)</code>。
+</div>
+
+<h2>其它通用约定</h2>
+<table>
+  <tr>
+    <th>项</th>
+    <th>约定</th>
+  </tr>
+  <tr>
+    <td>时间</td>
+    <td>ISO 8601 带时区，如 <code>2026-12-03T10:20:30+08:00</code>；库里存 <code>datetime</code>，不存字符串</td>
+  </tr>
+  <tr>
+    <td>ID</td>
+    <td>字符串（雪花 ID 的字符串形式），避免 JS 精度丢失</td>
+  </tr>
+  <tr>
+    <td>布尔</td>
+    <td>真值只认 <code>true/false</code>，不认 <code>0/1/"yes"</code></td>
+  </tr>
+  <tr>
+    <td>空值</td>
+    <td>字段永远出现，值可为 <code>null</code>；<b>不省略字段</b>（客户端不必处理 undefined）</td>
+  </tr>
+  <tr>
+    <td>上传</td>
+    <td>≤10MB 走 <code>POST /files</code>；&gt;10MB 走分片；跨域直传用预签名</td>
+  </tr>
+  <tr>
+    <td>下载</td>
+    <td>302 到预签名 URL，不返回字节流</td>
+  </tr>
+  <tr>
+    <td>限流</td>
+    <td>匿名 60 次/分钟，登录 300 次/分钟；登录与 AI 接口单独更严</td>
+  </tr>
+  <tr>
+    <td>幂等</td>
+    <td>写操作支持 <code>Idempotency-Key</code>，24h 内同 key 返回首次结果</td>
+  </tr>
+  <tr>
+    <td>请求 ID</td>
+    <td><code>X-Request-Id</code> 建议必传，服务端回写进 <code>traceId</code></td>
+  </tr>
+  <tr>
+    <td>长任务</td>
+    <td>
+      预计超过 10 秒的操作（如风格迁移）不占着连接：<code>POST</code> 返回 <code>jobId</code>，再
+      <code>GET /jobs/{id}</code> 轮询状态与进度，结果用 fileId 回写，状态在 Redis 里带 TTL
+    </td>
+  </tr>
+</table>
+
+<h2>六端 ApiClient 的共同要求</h2>
+<ol>
+  <li><b>一个入口</b>：所有请求经同一个函数发出，页面/组件不许直接 <code>fetch</code>。</li>
+  <li><b>自动加头</b>：token、租户、平台、请求 ID 在请求层补齐。</li>
+  <li><b>统一抛错</b>：非 0 <code>code</code> 抛带 <code>code</code> 的异常；网络错误与业务错误分开处理。</li>
+  <li><b>刷新去重</b>：<code>20002</code> 时串行 refresh，其余请求排队等结果，不并发刷新。</li>
+  <li><b>超时</b>：默认 15s；上传/下载单独设长超时，不共用一份配置。</li>
+  <li><b>可取消</b>：页面卸载能取消在途请求（web 用 <code>AbortController</code>）。</li>
+</ol>
+
+<h2>契约怎么落地</h2>
+<table>
+  <tr>
+    <th>产物</th>
+    <th>谁生成</th>
+    <th>放哪</th>
+  </tr>
+  <tr>
+    <td>OpenAPI JSON</td>
+    <td>server（springdoc）、agent/tools（FastAPI）自动生成</td>
+    <td>构建时导出，不手写</td>
+  </tr>
+  <tr>
+    <td>契约副本</td>
+    <td>人（导出的 JSON 与说明）</td>
+    <td><code>povgame-docs/contracts/api/</code></td>
+  </tr>
+  <tr>
+    <td>类型定义</td>
+    <td>各客户端自己按契约写</td>
+    <td>各自 <code>src/api/types.ts</code> 等，不跨仓库共享</td>
+  </tr>
+</table>
+<p>顺序永远是：<b>先改接口 → 再导出契约 → 再改客户端</b>。反过来做，六端会各自理解出一套接口。</p>

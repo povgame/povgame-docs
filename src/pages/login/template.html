@@ -1,0 +1,484 @@
+<h1>登录体系</h1>
+<p class="lede">
+  登录不是一个接口，而是账号、租户、设备、票据咬在一起的一台状态机。它属于基础业务：任何产品都不许再建第二套。
+</p>
+
+<h2>账号模型</h2>
+<table>
+  <tr>
+    <th>表</th>
+    <th>存什么</th>
+    <th>关键约束</th>
+  </tr>
+  <tr>
+    <td><code>t_user</code></td>
+    <td>用户名、手机号、密码哈希、昵称、状态</td>
+    <td><code>uk_username</code>；<code>status</code> 为 <code>disabled</code> 时下一次请求即被拦</td>
+  </tr>
+  <tr>
+    <td><code>t_tenant</code></td>
+    <td>租户名、类型（personal / team）、code、所有者</td>
+    <td>注册时自动建一个个人租户</td>
+  </tr>
+  <tr>
+    <td><code>t_tenant_member</code></td>
+    <td>用户 ↔ 租户、成员角色</td>
+    <td>一个用户可属于多个租户；角色 <code>owner / admin / member</code></td>
+  </tr>
+  <tr>
+    <td><code>t_device</code></td>
+    <td>deviceId、平台、名称、最后活跃</td>
+    <td>桌面 / 安卓首次登录后登记</td>
+  </tr>
+  <tr>
+    <td><code>t_refresh_token</code></td>
+    <td>refresh 的<b>哈希</b>、过期时间、<code>revoked</code></td>
+    <td>只存哈希，库里泄露也换不出 token</td>
+  </tr>
+  <tr>
+    <td><code>t_sso_ticket</code></td>
+    <td>票据哈希、平台、<code>used</code>、<code>expires_at</code></td>
+    <td>30 秒、一次性</td>
+  </tr>
+</table>
+
+<h2>注册：一个事务做五件事</h2>
+<div class="code">
+  <div class="ln">POST /api/v1/auth/register { loginName, password, nickname? }</div>
+  <div class="ln">① 查重用户名（uk_login_name 兜底，并发也挡得住）</div>
+  <div class="ln">② 写 t_user：password_hash = BCrypt(password, 10)</div>
+  <div class="ln">③ 写 t_tenant：type=personal，code=随机 6 位（撞了重试 3 次）</div>
+  <div class="ln">④ 写 t_tenant_member：member_role=owner</div>
+  <div class="ln">⑤ 写 t_product_subscription：把"默认开通"的产品一次开齐</div>
+  <div class="ln">返回与登录相同的结构（注册即登录）</div>
+</div>
+<p>五步必须同事务。任何一步失败就整体回滚——<b>不允许出现"有用户没有租户"</b>，这种脏数据补起来要花几天。</p>
+<p>为什么注册即登录：新手多一步操作就多一次流失。这一步的代价只是把"登录"的逻辑复用一次，收益是首屏路径短一半。</p>
+
+<h2>密码规则（写死，不临时决定）</h2>
+<table>
+  <tr>
+    <th>项</th>
+    <th>规则</th>
+    <th>为什么</th>
+  </tr>
+  <tr>
+    <td>长度</td>
+    <td>6~20 位</td>
+    <td>个人产品，过长会劝退</td>
+  </tr>
+  <tr>
+    <td>组成</td>
+    <td>至少含 1 个字母</td>
+    <td>不做特殊字符强制</td>
+  </tr>
+  <tr>
+    <td>存储</td>
+    <td>BCrypt，强度 10</td>
+    <td>不可逆、自带盐；绝不存明文</td>
+  </tr>
+  <tr>
+    <td>错误提示</td>
+    <td>统一"用户名或密码错误"</td>
+    <td>不区分"用户不存在"，防撞库探测</td>
+  </tr>
+  <tr>
+    <td>失败锁定</td>
+    <td>5 分钟内连错 5 次 → 锁 15 分钟</td>
+    <td>Redis 计数，按账号维度</td>
+  </tr>
+</table>
+
+<h2>登录与令牌</h2>
+<table>
+  <tr>
+    <th>凭证</th>
+    <th>有效期</th>
+    <th>存哪</th>
+    <th>用途</th>
+  </tr>
+  <tr>
+    <td>accessToken</td>
+    <td>2 小时</td>
+    <td>客户端内存 + 本地存储</td>
+    <td>每个请求，服务端只验签不查库</td>
+  </tr>
+  <tr>
+    <td>refreshToken</td>
+    <td>7 天；勾"记住我" 30 天</td>
+    <td>客户端本地；服务端存哈希</td>
+    <td>只用来换新的一对</td>
+  </tr>
+</table>
+<p>
+  登录成功返回 <code>accessToken</code>、<code>refreshToken</code>、<code>expiresIn</code>、<code>user</code>
+  四件。刷新时<b>轮换</b>：旧的 refresh 立即
+  <code>revoked=1</code>，发一对新的——所以并发刷新会把凭证用废，客户端必须去重（见「认证与令牌」）。
+</p>
+
+<h2>登出与改密</h2>
+<table>
+  <tr>
+    <th>动作</th>
+    <th>服务端做什么</th>
+    <th>之后 access 还能用吗</th>
+  </tr>
+  <tr>
+    <td>登出</td>
+    <td>吊销当前 refreshToken，删 Redis 里的登录态</td>
+    <td>能，最多再用 2 小时</td>
+  </tr>
+  <tr>
+    <td>改密</td>
+    <td>校验旧密码 → 写新哈希 → <b>吊销该用户全部 refreshToken</b></td>
+    <td>能，其他设备下次刷新即失效</td>
+  </tr>
+  <tr>
+    <td>踢设备</td>
+    <td>revoke 该 deviceId 关联的 refresh</td>
+    <td>能，该设备下次刷新回到登录页</td>
+  </tr>
+</table>
+<p>
+  因此"改密码后立刻全端下线"是能做到的；"封号立刻生效"靠每次业务请求读 <code>t_user.status</code>，不靠等 token 过期。
+</p>
+
+<h2>设备与会话</h2>
+<table>
+  <tr>
+    <th>能力</th>
+    <th>实现</th>
+  </tr>
+  <tr>
+    <td>登记设备</td>
+    <td>首次登录后 <code>POST /api/v1/devices</code>，deviceId 由客户端生成并持久化</td>
+  </tr>
+  <tr>
+    <td>设备列表</td>
+    <td><code>t_device</code> + 该设备最近一次登录时间、平台、名称</td>
+  </tr>
+  <tr>
+    <td>踢下线</td>
+    <td>revoke 该设备的 refreshToken；下一次刷新失败即回到登录页</td>
+  </tr>
+  <tr>
+    <td>登录日志</td>
+    <td>最近 30 条：时间、IP、平台、结果（成功 / 密码错 / 被锁）</td>
+  </tr>
+</table>
+
+<h2>扫码登录</h2>
+<figure class="figure">
+  <img src="./diagrams/login-sso.svg" alt="扫码登录的票据三态：pending、confirmed、used，以及 30 秒超时分支" />
+  <figcaption>扫码登录：票据只证明这次确认发生过，换出来的 token 属于网页自己。</figcaption>
+</figure>
+<p>
+  扫码登录与"从桌面端跳到浏览器"共用同一套票据机制：票据只换一次、只活 30 秒、换出来的 token
+  各自独立吊销。这样票据被截获的窗口极小。
+</p>
+
+<h2>第三方登录</h2>
+<table>
+  <tr>
+    <th>端</th>
+    <th>入口</th>
+    <th>交换</th>
+    <th>结果</th>
+  </tr>
+  <tr>
+    <td>微信小程序</td>
+    <td><code>wx.login()</code> → <code>code</code></td>
+    <td><code>POST /api/v1/auth/wx</code>，服务端换 openid</td>
+    <td>建/查用户，发平台 token</td>
+  </tr>
+  <tr>
+    <td>支付宝小程序</td>
+    <td>授权 <code>code</code></td>
+    <td><code>POST /api/v1/auth/alipay</code></td>
+    <td>同上，<code>platform=alipay</code></td>
+  </tr>
+  <tr>
+    <td>抖音</td>
+    <td>—</td>
+    <td>—</td>
+    <td><b>不做</b>：没有独立端，强行接只会多一套绑定关系</td>
+  </tr>
+</table>
+<p>
+  openid 只是"第三方凭证"，交换出来的仍是平台 userId。所以小程序用户能在 web
+  上登录，也能进同一个租户——<b>不另立账号体系</b>。
+</p>
+
+<h2>接口清单</h2>
+<p> <b>稳定</b>接口只做加法：可以加可选字段，不能改已有字段名、类型、语义，也不能改错误码含义。要改就开新路径。 </p>
+<table>
+  <tr>
+    <th>方法 路径</th>
+    <th>做什么</th>
+    <th>令牌</th>
+    <th>幂等</th>
+    <th>状态</th>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/register</code></td>
+    <td>注册并直接返回登录态</td>
+    <td>—</td>
+    <td>用户名唯一键兜底</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/login</code></td>
+    <td>用户名密码登录</td>
+    <td>—</td>
+    <td>否</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/refresh</code></td>
+    <td>用 refresh 换一对新令牌</td>
+    <td>refreshToken</td>
+    <td>是（同一 refresh 只成功一次）</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/logout</code></td>
+    <td>吊销当前 refresh</td>
+    <td>access</td>
+    <td>是</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/logout-all</code></td>
+    <td>吊销该用户全部 refresh</td>
+    <td>access</td>
+    <td>是</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>PUT /api/v1/auth/password</code></td>
+    <td>改密（要旧密码），成功后全端下线</td>
+    <td>access</td>
+    <td>否</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/auth/me</code></td>
+    <td>当前用户 + 所属租户 + 已开通产品</td>
+    <td>access</td>
+    <td>是</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/devices</code></td>
+    <td>设备列表（含最后活跃）</td>
+    <td>access</td>
+    <td>是</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/devices</code></td>
+    <td>登记设备，deviceId 由客户端生成</td>
+    <td>access</td>
+    <td>是（同 deviceId 覆盖）</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>DELETE /api/v1/devices/{deviceId}</code></td>
+    <td>踢下线：吊销该设备的 refresh</td>
+    <td>access</td>
+    <td>是</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/qrcode</code></td>
+    <td>生成扫码票据（30 秒）</td>
+    <td>—</td>
+    <td>否</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/auth/qrcode/{ticket}</code></td>
+    <td>轮询票据状态：pending / confirmed</td>
+    <td>—</td>
+    <td>是</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/qrcode/{ticket}/confirm</code></td>
+    <td>已登录端确认这次扫码</td>
+    <td>access</td>
+    <td>是（第二次 <code>20012</code>）</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/wx</code></td>
+    <td>微信小程序 code 换平台令牌</td>
+    <td>—</td>
+    <td>否</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/alipay</code></td>
+    <td>支付宝小程序 code 换平台令牌</td>
+    <td>—</td>
+    <td>否</td>
+    <td>稳定</td>
+  </tr>
+</table>
+
+<h2>注册</h2>
+<p><code>POST /api/v1/auth/register</code></p>
+<table>
+  <tr>
+    <th>字段</th>
+    <th>类型</th>
+    <th>必填</th>
+    <th>约束</th>
+  </tr>
+  <tr>
+    <td><code>loginName</code></td>
+    <td>string</td>
+    <td>是</td>
+    <td>4~20 位字母数字下划线，全局唯一、不区分大小写</td>
+  </tr>
+  <tr>
+    <td><code>password</code></td>
+    <td>string</td>
+    <td>是</td>
+    <td>6~20 位，至少含 1 个字母（见上文密码规则）</td>
+  </tr>
+  <tr>
+    <td><code>nickname</code></td>
+    <td>string</td>
+    <td>否</td>
+    <td>≤20 位，缺省取 <code>loginName</code></td>
+  </tr>
+</table>
+<div class="code">
+  <div class="ln">{</div>
+  <div class="ln" style="padding-left: 2ch">"code": 0,</div>
+  <div class="ln" style="padding-left: 2ch">"message": "ok",</div>
+  <div class="ln" style="padding-left: 2ch">"data": {</div>
+  <div class="ln" style="padding-left: 4ch">"userId": "900731000000000001",</div>
+  <div class="ln" style="padding-left: 4ch">"tenantId": "900731000000000002",</div>
+  <div class="ln" style="padding-left: 4ch">"accessToken": "eyJhbGciOiJSUzI1NiIsImtpZCI6IjIwMjYtMDEifQ…",</div>
+  <div class="ln" style="padding-left: 4ch">"refreshToken": "3f9c2b7e…",</div>
+  <div class="ln" style="padding-left: 4ch">"expiresIn": 7200,</div>
+  <div class="ln" style="padding-left: 4ch"
+    >"user": { "nickname": "小柯", "loginName": "keke2026", "status": "active" }</div
+  >
+  <div class="ln" style="padding-left: 2ch">},</div>
+  <div class="ln" style="padding-left: 2ch">"traceId": "3f2a91c4e8b7"</div>
+  <div class="ln">}</div>
+</div>
+<p>
+  失败：<code>20007</code> 用户名已存在 · <code>20008</code> 密码不合规 ·
+  <code>10001</code> 参数错误。五步同事务，任何一步失败整体回滚，客户端拿到的永远是"全有"或"全无"。
+</p>
+
+<h2>登录</h2>
+<p><code>POST /api/v1/auth/login</code>，请求体两个字段：<code>loginName</code>、<code>password</code>。</p>
+<div class="code">
+  <div class="ln">{</div>
+  <div class="ln" style="padding-left: 2ch">"code": 0,</div>
+  <div class="ln" style="padding-left: 2ch">"message": "ok",</div>
+  <div class="ln" style="padding-left: 2ch">"data": {</div>
+  <div class="ln" style="padding-left: 4ch">"accessToken": "eyJhbGciOiJSUzI1NiIsImtpZCI6IjIwMjYtMDEifQ…",</div>
+  <div class="ln" style="padding-left: 4ch">"refreshToken": "3f9c2b7e…",</div>
+  <div class="ln" style="padding-left: 4ch">"expiresIn": 7200,</div>
+  <div class="ln" style="padding-left: 4ch">"user": {</div>
+  <div class="ln" style="padding-left: 6ch">"userId": "900731000000000001",</div>
+  <div class="ln" style="padding-left: 6ch">"nickname": "小柯",</div>
+  <div class="ln" style="padding-left: 6ch"
+    >"tenants": [{ "tenantId": "900731000000000002", "name": "小柯的个人空间", "role": "owner" }],</div
+  >
+  <div class="ln" style="padding-left: 6ch">"products": ["game", "office", "ai", "git"]</div>
+  <div class="ln" style="padding-left: 4ch">}</div>
+  <div class="ln" style="padding-left: 2ch">},</div>
+  <div class="ln" style="padding-left: 2ch">"traceId": "3f2a91c4e8b7"</div>
+  <div class="ln">}</div>
+</div>
+<p>
+  失败只有一种文案：<code>20009</code> "用户名或密码错误"。账号不存在、密码错、账号已停用都用它——停用不在这里暴露，
+  等带令牌的请求进来才由 <code>20004</code> 拦下。连错 5 次锁 15 分钟，期间返回 <code>20010</code>。
+</p>
+<div class="note">
+  <code>user</code> 全站只有一个结构（定义在「认证与令牌」）：注册、登录、刷新、切租户、<code>/me</code>
+  返回的都是同一份，本页示例为节选。多租户用户要换租户，调
+  <code>POST /api/v1/auth/tenant</code> 换一对令牌，<b>不是</b>改 <code>X-Tenant-Id</code> 头。
+</div>
+
+<h2>刷新</h2>
+<p><code>POST /api/v1/auth/refresh</code>，请求体 <code>{ refreshToken }</code>，返回结构与登录一致。</p>
+<div class="code">
+  <div class="ln">{</div>
+  <div class="ln" style="padding-left: 2ch">"code": 20011,</div>
+  <div class="ln" style="padding-left: 2ch">"message": "登录状态已失效，请重新登录",</div>
+  <div class="ln" style="padding-left: 2ch">"data": null,</div>
+  <div class="ln" style="padding-left: 2ch">"traceId": "3f2a91c4e8b7"</div>
+  <div class="ln">}</div>
+</div>
+<div class="note">
+  刷新是<b>轮换</b>的：一次成功就让旧 refresh 作废并下发新的一对。所以并发刷新必然有一半失败，
+  客户端必须去重——同一时刻只允许一个刷新在飞（做法见「认证与令牌」）。看到 <code>20011</code>
+  不要再重试，直接回登录页。
+</div>
+
+<h2>错误码（本页用到的）</h2>
+<table>
+  <tr>
+    <th>码</th>
+    <th>含义</th>
+    <th>客户端该做什么</th>
+  </tr>
+  <tr>
+    <td><code>20007</code></td>
+    <td>用户名已存在</td>
+    <td>提示换一个，不自动重试</td>
+  </tr>
+  <tr>
+    <td><code>20008</code></td>
+    <td>密码不合规</td>
+    <td>就地显示规则</td>
+  </tr>
+  <tr>
+    <td><code>20009</code></td>
+    <td>用户名或密码错误</td>
+    <td>不区分原因，统一提示</td>
+  </tr>
+  <tr>
+    <td><code>20010</code></td>
+    <td>账号临时锁定</td>
+    <td>显示剩余时间，禁用按钮</td>
+  </tr>
+  <tr>
+    <td><code>20011</code></td>
+    <td>刷新令牌无效或已吊销</td>
+    <td>清本地凭证，回登录页</td>
+  </tr>
+  <tr>
+    <td><code>20012</code></td>
+    <td>票据无效或已被使用</td>
+    <td>重新生成二维码</td>
+  </tr>
+  <tr>
+    <td><code>20004</code></td>
+    <td>账号已停用</td>
+    <td>提示联系管理员，不回登录页</td>
+  </tr>
+  <tr>
+    <td><code>90003</code></td>
+    <td>限流</td>
+    <td>按 <code>Retry-After</code> 退避</td>
+  </tr>
+</table>
+
+<h2>改完怎么验证</h2>
+<ol>
+  <li>注册后立刻是登录态，首页能看到自己的租户与已开通产品。</li>
+  <li>重启 server，手里的 token 仍然有效（验签无状态）。</li>
+  <li>库里把 <code>status</code> 改成 <code>disabled</code>，下一次请求被拦并提示"账号已被禁用"。</li>
+  <li>改密码后，另一台设备刷新失败，回到登录页。</li>
+  <li>同一账号 5 分钟内连错 5 次，第 6 次提示"稍后再试"，且提示语不暴露账号是否存在。</li>
+  <li>扫码登录：确认前一直是 pending，确认后 1 秒内拿到 token，票据第二次使用被拒。</li>
+</ol>

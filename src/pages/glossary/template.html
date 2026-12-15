@@ -1,0 +1,186 @@
+<h1>名词表</h1>
+<p class="lede"> 本站反复出现的二十来个词，先在这一页对齐口径。后文不再解释，直接使用。 </p>
+
+<h2>身份与租户</h2>
+<table>
+  <tr>
+    <th>名词</th>
+    <th>含义</th>
+    <th>细讲</th>
+  </tr>
+  <tr>
+    <td>租户 tenant</td>
+    <td>数据的归属单位。所有业务表都带 <code>tenant_id</code>，跨租户读数据就是越权</td>
+    <td>租户与权限</td>
+  </tr>
+  <tr>
+    <td>个人租户</td>
+    <td>注册时自动建的那一个，<code>type=personal</code>，只有自己一个人</td>
+    <td>登录体系</td>
+  </tr>
+  <tr>
+    <td>团队租户</td>
+    <td><code>type=team</code>，可加成员、能转让所有者</td>
+    <td>租户与权限</td>
+  </tr>
+  <tr>
+    <td>角色</td>
+    <td><code>owner</code> 能删租户与转让 · <code>admin</code> 能管成员与内容 · <code>member</code> 只能用</td>
+    <td>租户与权限</td>
+  </tr>
+  <tr>
+    <td>accessToken</td>
+    <td>短票据，2 小时，服务端只验签不查库</td>
+    <td>认证与令牌</td>
+  </tr>
+  <tr>
+    <td>refreshToken</td>
+    <td>换新票据用，服务端只存哈希；用一次即作废并换新的一对</td>
+    <td>认证与令牌</td>
+  </tr>
+  <tr>
+    <td>JWKS</td>
+    <td>公钥集合，放在 <code>/.well-known/jwks.json</code>，任何服务拿它验签</td>
+    <td>认证与令牌</td>
+  </tr>
+  <tr>
+    <td>租户五检</td>
+    <td>一次请求确定租户的五道校验：token → 请求头 → 一致性 → 成员表 → 上下文，任何一检不过都是 <code>20005</code></td>
+    <td>租户与权限</td>
+  </tr>
+  <tr>
+    <td>五道防线</td>
+    <td>安全基线按风险分的五层：认证 · 授权 · 输入 · 传输 · 滥用</td>
+    <td>安全基线</td>
+  </tr>
+</table>
+
+<h2>产品与底座</h2>
+<table>
+  <tr>
+    <th>名词</th>
+    <th>含义</th>
+    <th>细讲</th>
+  </tr>
+  <tr>
+    <td>产品 key</td>
+    <td>产品的唯一标识，就是 <code>game</code> / <code>office</code> / <code>ai</code> / <code>git</code> 这四个词</td>
+    <td>产品矩阵</td>
+  </tr>
+  <tr>
+    <td>开通 / 准入</td>
+    <td>租户有没有这个产品。没开通的接口一律 <code>20006</code>，不靠前端隐藏入口</td>
+    <td>产品矩阵</td>
+  </tr>
+  <tr>
+    <td>总线</td>
+    <td>被所有产品共用的能力，只有一份实现：身份、产品目录、文件、AI 四条</td>
+    <td>系统全景</td>
+  </tr>
+  <tr>
+    <td>契约</td>
+    <td>接口的行为承诺：路径、字段、错误码、幂等性。改契约 = 改六端</td>
+    <td>接口契约</td>
+  </tr>
+  <tr>
+    <td>traceId</td>
+    <td>一次请求的追踪号，响应包里带，日志里能查</td>
+    <td>接口契约</td>
+  </tr>
+</table>
+
+<h2>文件</h2>
+<table>
+  <tr>
+    <th>名词</th>
+    <th>含义</th>
+    <th>细讲</th>
+  </tr>
+  <tr>
+    <td>预签名 URL</td>
+    <td>带签名的临时直连地址，客户端直接传对象存储，不经过业务进程</td>
+    <td>文件与存储</td>
+  </tr>
+  <tr>
+    <td>分片上传</td>
+    <td>超过 10MB 的文件切成若干片分别传，最后合并；断点续传靠它</td>
+    <td>文件与存储</td>
+  </tr>
+  <tr>
+    <td>秒传</td>
+    <td>上传前按内容哈希问一句"有没有"，命中就直接建立引用，不再传字节</td>
+    <td>文件与存储</td>
+  </tr>
+  <tr>
+    <td>对象 key</td>
+    <td>文件在对象存储里的路径，形如 <code>tenant/{tenantId}/user/{userId}/{yyyy}/{MM}/{uuid}.{ext}</code></td>
+    <td>文件与存储</td>
+  </tr>
+  <tr>
+    <td>配额 / 计量</td>
+    <td>配额是"最多能用多少"，计量是"已经用了多少"。配额在 <code>cloud</code> 判，计量记在流水表</td>
+    <td>租户与权限</td>
+  </tr>
+</table>
+
+<h2>AI</h2>
+<table>
+  <tr>
+    <th>名词</th>
+    <th>含义</th>
+    <th>细讲</th>
+  </tr>
+  <tr>
+    <td>第三方 LLM</td>
+    <td>通过兼容 OpenAI 协议的在线接口调用的大模型；不自建、不微调</td>
+    <td>AI 能力归属</td>
+  </tr>
+  <tr>
+    <td>知识库 / RAG</td>
+    <td>把文档切块、向量化、按问题检索出片段，再拼进提示词</td>
+    <td>AI 能力归属</td>
+  </tr>
+  <tr>
+    <td>端侧推理</td>
+    <td>模型直接跑在浏览器里（TensorFlow.js），不占服务端算力，但结果不可信</td>
+    <td>AI 能力归属</td>
+  </tr>
+  <tr>
+    <td>长任务</td>
+    <td>预计超过 10 秒的操作：先拿 <code>jobId</code>，再轮询 <code>/jobs/{id}</code></td>
+    <td>接口契约</td>
+  </tr>
+  <tr>
+    <td>草案 / 稳定</td>
+    <td>接口的两种状态。草案可以改；标了稳定的再改就是破坏性变更，只能开新版本</td>
+    <td>接口契约</td>
+  </tr>
+</table>
+
+<h2>工程</h2>
+<table>
+  <tr>
+    <th>名词</th>
+    <th>含义</th>
+    <th>细讲</th>
+  </tr>
+  <tr>
+    <td>12 仓库</td>
+    <td
+      >一个目录一个仓库，共 12 个：<code>server</code> / <code>web</code> / <code>cloud</code> / <code>git</code> /
+      <code>agent</code> / <code>tools</code> / <code>admin</code> / <code>desktop</code> / <code>android</code> /
+      <code>wx</code> / <code>alipay</code> / <code>docs</code></td
+    >
+    <td>系统全景</td>
+  </tr>
+  <tr>
+    <td>模块化单体</td>
+    <td>一个进程内用包边界隔开模块，而不是一开始就拆成多个服务</td>
+    <td>服务拆分</td>
+  </tr>
+  <tr>
+    <td>六端</td>
+    <td>web、admin、desktop、android、wx、alipay。界面各写，契约共用</td>
+    <td>仓库、目录与命名</td>
+  </tr>
+</table>

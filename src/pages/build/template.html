@@ -1,0 +1,208 @@
+<h1>构建与打包</h1>
+<p class="lede">
+  六种技术栈、三种产物：可执行服务、静态站点、安装包。哪些命令在哪台机器上跑，必须写死，否则"打不出包"会浪费一整天。
+</p>
+
+<h2>打包矩阵</h2>
+<table>
+  <tr>
+    <th>仓库</th>
+    <th>命令</th>
+    <th>产物</th>
+    <th>在哪台机器</th>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-server" target="_blank" rel="noopener"
+        ><code>povgame-server</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td><code>mvn clean package -DskipTests</code></td>
+    <td><code>target/*.jar</code>（可执行 fat jar）</td>
+    <td>任何装了 JDK 21 的机器</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-cloud" target="_blank" rel="noopener"
+        ><code>povgame-cloud</code><span class="repo-ext">↗</span></a
+      >
+      /
+      <a class="repo" href="https://github.com/povgame/povgame-git" target="_blank" rel="noopener"
+        ><code>povgame-git</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td><code>go build -o cloud .</code></td>
+    <td>单文件二进制（按目标 GOOS/GOARCH）</td>
+    <td>Linux 目标建议在 Linux/容器内交叉编译</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-agent" target="_blank" rel="noopener"
+        ><code>povgame-agent</code><span class="repo-ext">↗</span></a
+      >
+      /
+      <a class="repo" href="https://github.com/povgame/povgame-tools" target="_blank" rel="noopener"
+        ><code>povgame-tools</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td><code>.venv/bin/python -m build</code> 或直接部署源码 + <code>requirements.txt</code></td>
+    <td>wheel / 源码目录</td>
+    <td>与生产同 Python 3.12</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-web" target="_blank" rel="noopener"
+        ><code>povgame-web</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td><code>npm run build</code></td>
+    <td><code>dist/</code> 静态文件</td>
+    <td>任何机器</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-admin" target="_blank" rel="noopener"
+        ><code>povgame-admin</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td><code>npm run build</code></td>
+    <td><code>dist/</code></td>
+    <td>任何机器</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-docs" target="_blank" rel="noopener"
+        ><code>povgame-docs</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td><code>npm run build</code></td>
+    <td><code>../docs/</code>（先跑搜索索引脚本）</td>
+    <td>任何机器</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-desktop" target="_blank" rel="noopener"
+        ><code>povgame-desktop</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td><code>npm run tauri build</code></td>
+    <td>Win <code>.msi/.exe</code>；mac <code>.dmg/.app</code></td>
+    <td><b>各自平台本机</b>，不能交叉</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-android" target="_blank" rel="noopener"
+        ><code>povgame-android</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td><code>./gradlew assembleRelease</code></td>
+    <td><code>.apk</code> / <code>.aab</code>（需签名）</td>
+    <td>任何装有 Android SDK 的机器</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-wx" target="_blank" rel="noopener"
+        ><code>povgame-wx</code><span class="repo-ext">↗</span></a
+      >
+      /
+      <a class="repo" href="https://github.com/povgame/povgame-alipay" target="_blank" rel="noopener"
+        ><code>povgame-alipay</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>IDE 内"上传体验版 / 提交审核"；支付宝可离线编译 <code>npx minidev build -p . -o ./dist</code></td>
+    <td
+      >平台侧的版本包<br /><span class="dim">（minidev 产物是 <code>dist.tar</code>）</span></td
+    >
+    <td>本机 IDE（上传需登录小程序后台）</td>
+  </tr>
+</table>
+
+<h2>Tauri：三平台不能交叉</h2>
+<div class="code">
+  <div class="ln">npm run tauri build -- --target x86_64-apple-darwin # 必须在 macOS 上跑</div>
+  <div class="ln">npm run tauri build -- --target x86_64-pc-windows-msvc # 必须在 Windows 上跑</div>
+</div>
+<ul>
+  <li>Windows 包必须用 <b>MSVC 工具链</b>，不要 GNU 工具链（WebView2 与链接行为不同）。</li>
+  <li>macOS 未签名的 dmg 在别人机器上会被拦；给别人试用先说明「右键打开」。</li>
+  <li>WebView 是系统自带的：Win 要求 WebView2 Runtime（Win11 自带，Win10 需安装）。</li>
+  <li>
+    版本号只改 <code>src-tauri/tauri.conf.json</code> 的 <code>version</code>，与 <code>package.json</code> 保持一致。
+  </li>
+</ul>
+
+<h2>安卓：签名的三件事</h2>
+<table>
+  <tr>
+    <th>项</th>
+    <th>做法</th>
+  </tr>
+  <tr>
+    <td>keystore</td>
+    <td>生成一次，<b>备份三处</b>；丢了就不能升级已发布的 App，只能换包名重发</td>
+  </tr>
+  <tr>
+    <td>口令</td>
+    <td>放 <code>~/.gradle/gradle.properties</code> 或环境变量，<b>不进仓库</b></td>
+  </tr>
+  <tr>
+    <td>构建配置</td>
+    <td><code>signingConfigs</code> 从属性读；<code>minifyEnabled</code> 与 <code>shrinkResources</code> 同时开</td>
+  </tr>
+</table>
+<p>
+  release 包要验证：能连生产/测试接口、WebSocket 在后台切回来能重连、没有 debug 日志。debug 包能跑不代表 release
+  能跑（混淆会删掉反射用到的东西）。
+</p>
+
+<h2>静态站点的两条硬规则</h2>
+<table>
+  <tr>
+    <th>规则</th>
+    <th>为什么</th>
+  </tr>
+  <tr>
+    <td><code>publicPath</code> 分模式：build 用 <code>./</code>，dev 用 <code>/</code></td>
+    <td>产物要能放在任意子路径（如 GitHub Pages 的 <code>/repo/</code>）；dev 用相对路径会找不到 chunk</td>
+  </tr>
+  <tr>
+    <td><code>historyApiFallback: false</code> + hash 路由</td>
+    <td>开着会把未知路径都吐 <code>index.html</code>，配合相对 publicPath 导致资源 404 白屏</td>
+  </tr>
+</table>
+<p>
+  文档站还多一步：<code>npm run build</code> 前会先跑 <code>scripts/gen-search-index.js</code> 生成
+  <code>src/data/search-index.json</code>——加页面忘了这步，搜索里就搜不到新内容。
+</p>
+
+<h2>Linux 预留</h2>
+<p>
+  Go 服务最终跑在 Linux 上：构建时指定 <code>GOOS=linux GOARCH=amd64</code>，或直接在 Linux 机器/容器里
+  <code>go build</code>。Java 的 jar 跨平台，只需目标机有 JDK 21。Python 要在目标机建 venv，不拷本机
+  <code>.venv</code>。
+</p>
+<div class="note">一条原则：<b>产物与运行环境同平台</b>。跨平台"看起来能跑"的包，最后总会在某个库的本地依赖上炸。</div>
+
+<h2>版本号策略</h2>
+<table>
+  <tr>
+    <th>对象</th>
+    <th>规则</th>
+  </tr>
+  <tr>
+    <td>各仓库</td>
+    <td>语义化 <code>主.次.补</code>；不兼容的契约变更升主版本</td>
+  </tr>
+  <tr>
+    <td>前后端</td>
+    <td>不强制同号，但发布记录里要写清"这次前端 x.y 配后端 a.b"</td>
+  </tr>
+  <tr>
+    <td>契约</td>
+    <td>路径里的 <code>v1</code> 只在破坏性变更时才动，正常演进靠"只增不删"</td>
+  </tr>
+  <tr>
+    <td>安装包</td>
+    <td>桌面与安卓 build 号单调递增，便于灰度与回滚判断</td>
+  </tr>
+</table>

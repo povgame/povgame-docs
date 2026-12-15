@@ -1,0 +1,339 @@
+<h1>AI 能力接口</h1>
+<p class="lede">
+  AI 侧只有两个服务、一套前缀：<code>agent</code> 管"跟模型说话"，<code>tools</code>
+  管"跑自己的模型"。客户端不需要知道模型是谁、在哪，只需要知道调哪个接口、失败怎么处理。
+</p>
+
+<h2>两个服务，同一条前缀</h2>
+<table>
+  <tr>
+    <th>服务</th>
+    <th>端口</th>
+    <th>路径前缀</th>
+    <th>它负责</th>
+    <th>它不负责</th>
+  </tr>
+  <tr>
+    <td><code>povgame-agent</code></td>
+    <td>8083</td>
+    <td><code>/api/v1/ai/*</code></td>
+    <td>对话、会话与上下文、知识库检索、用量计量、内容审核</td>
+    <td>不自己跑模型推理、不读写业务表</td>
+  </tr>
+  <tr>
+    <td><code>povgame-tools</code></td>
+    <td>8084</td>
+    <td><code>/api/v1/tools/*</code></td>
+    <td>PyTorch 推理：向量化、分类、风格迁移</td>
+    <td>无状态、不建库、不记会话</td>
+  </tr>
+</table>
+<p>
+  两个服务都验同一套 JWT（本地拉 JWKS），也都接受内网调用（<code>X-Internal-Key</code> + 已解析好的
+  <code>tenantId</code>、<code>userId</code>）。客户端只直连 agent；<b>tools 正常不对外</b>，由 agent 或 server
+  编排着调。
+</p>
+
+<h2>接口清单</h2>
+<table>
+  <tr>
+    <th>方法 路径</th>
+    <th>做什么</th>
+    <th>谁调</th>
+    <th>状态</th>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/ai/chat</code></td>
+    <td>发起一轮对话，SSE 流式返回</td>
+    <td>六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/ai/chat/{sessionId}/stop</code></td>
+    <td>停止正在生成的回答（同时取消上游）</td>
+    <td>六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/ai/sessions</code></td>
+    <td>我的会话列表（分页）</td>
+    <td>六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/ai/sessions/{sessionId}/messages</code></td>
+    <td>会话消息（倒序分页，用于回看）</td>
+    <td>六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/ai/kbs</code></td>
+    <td>建知识库</td>
+    <td>六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/ai/kbs/{kbId}/docs</code></td>
+    <td>把文件总线里的 fileId 挂进知识库（切块 + 向量化是异步的）</td>
+    <td>六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/ai/kbs/{kbId}/search</code></td>
+    <td>只检索不生成，用于调试命中</td>
+    <td>六端 / 内部</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/ai/usage</code></td>
+    <td>按租户聚合的用量（token 数）</td>
+    <td>六端 / 管理台</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/tools/embeddings</code></td>
+    <td>文本向量化（入库与查询共用）</td>
+    <td>agent / server</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/tools/classify</code></td>
+    <td>图像分类（自训小模型）</td>
+    <td>agent / server</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/tools/style-transfer</code></td>
+    <td>风格迁移，<b>异步</b>：返回 <code>jobId</code></td>
+    <td>agent / server</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/tools/jobs/{jobId}</code></td>
+    <td>查任务状态与结果 fileId</td>
+    <td>六端 / 内部</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/tools/readyz</code></td>
+    <td>模型是否加载完（部署后预热用）</td>
+    <td>运维</td>
+    <td>稳定</td>
+  </tr>
+</table>
+<p>
+  清单里的 <code>/jobs/{id}</code> 在「接口契约」是通用写法，AI 侧完整路径就是上面那条。所有接口都走统一返回包
+  <code>{code,message,data,traceId}</code>，唯一例外是 SSE 流。
+</p>
+
+<h2>对话：SSE 流式，不用轮询</h2>
+<div class="code">
+  <div class="ln">POST /api/v1/ai/chat</div>
+  <div class="ln">{ "sessionId": null, "message": "帮我把这段总结成三点", "kbIds": ["kb_01"] }</div>
+  <div class="ln"></div>
+  <div class="ln">Content-Type: text/event-stream</div>
+  <div class="ln">event: meta data: { "sessionId": "s_88f2", "messageId": "m_01" }</div>
+  <div class="ln">event: delta data: { "text": "第一点" }</div>
+  <div class="ln">event: delta data: { "text": "：……" }</div>
+  <div class="ln">event: done data: { "usage": { "promptTokens": 812, "completionTokens": 96 } }</div>
+</div>
+<table>
+  <tr>
+    <th>事件</th>
+    <th>含义</th>
+    <th>客户端做什么</th>
+  </tr>
+  <tr>
+    <td><code>meta</code></td>
+    <td>本轮的首个事件，带回 sessionId 与 messageId</td>
+    <td>先把会话 id 存下，后面 stop 用它</td>
+  </tr>
+  <tr>
+    <td><code>delta</code></td>
+    <td>增量文本，可能一次一个词</td>
+    <td>直接追加渲染，不做本地预测</td>
+  </tr>
+  <tr>
+    <td><code>done</code></td>
+    <td>正常结束，带本轮 token 用量</td>
+    <td>落库或刷新用量，关连接</td>
+  </tr>
+  <tr>
+    <td><code>error</code></td>
+    <td>中途失败，data 里是 <code>{code,message}</code></td>
+    <td>保留已渲染的文字并标错，不要清屏</td>
+  </tr>
+</table>
+<p>
+  为什么不用"提交任务 + 轮询"：对话的价值就在逐字出现，轮询要么延迟要么费连接；长任务另有 <code>jobId</code>
+  那套（见下文）。断线即取消：客户端断开，agent 立刻取消上游请求，避免继续计费。
+</p>
+
+<h2>知识库：入库与查询必须同一个模型</h2>
+<div class="code">
+  <div class="ln">POST /api/v1/ai/kbs/kb_01/search</div>
+  <div class="ln">{ "query": "上季度的退货率", "topK": 5 }</div>
+  <div class="ln"></div>
+  <div class="ln">→ { "code": 0, "data": { "chunks": [</div>
+  <div class="ln" style="padding-left: 2ch">{ "chunkId": "c_311", "docId": "d_07", "score": 0.83, "text": "…" }</div>
+  <div class="ln">] } }</div>
+</div>
+<p>
+  切块与向量化是异步的：<code>POST /kbs/{kbId}/docs</code> 只登记任务，文档进入"处理中"，处理失败会把原因写进文档状态。
+  客户端要做的是"列表里显示状态"，而不是卡在提交那一步等结果。
+</p>
+<div class="note">
+  入库用哪个模型，查询就必须用哪个模型，维度也要一致——换模型等于重建索引。维度写在配置里，不写死在代码里。
+</div>
+
+<h2>文件字节怎么进 AI</h2>
+<p>
+  知识库里只记 <code>fileId</code>，字节在 MinIO。agent 不直连对象存储（拿不到 key，也不该有）， 也不许用户 token
+  转发进来（那等于把用户凭证复制到第六个服务）。统一走 cloud 的内部接口：
+</p>
+<div class="code">
+  <div class="ln">POST /api/v1/internal/files/{fileId}/url ← cloud:8081，仅内网</div>
+  <div class="ln">Header: X-Internal-Key: &lt;服务密钥&gt;</div>
+  <div class="ln"> X-On-Behalf-Of: 900731000000000001 ← 代表哪个用户，仅用于审计</div>
+  <div class="ln">{ "tenantId": "900731000000000002", "purpose": "ai-ingest", "ttlSeconds": 300 }</div>
+  <div class="ln"></div>
+  <div class="ln">→ { "url": "http://minio:9000/…&amp;X-Amz-Signature=…", "objectKey": "tenant/…/a.pdf",</div>
+  <div class="ln" style="padding-left: 2ch">"size": 1048576, "mime": "application/pdf" }</div>
+</div>
+<table>
+  <tr>
+    <th>规则</th>
+    <th>为什么</th>
+  </tr>
+  <tr>
+    <td>cloud 只校验 <code>X-Internal-Key</code> + <code>tenantId</code> 与文件的归属一致</td>
+    <td>cloud 不读身份库，也就没有"这个用户能不能读"的判定权；能不能读由 server 在编排时定</td>
+  </tr>
+  <tr>
+    <td><code>purpose</code> 必填，取值 <code>ai-ingest</code> / <code>ai-parse</code> / <code>tools-read</code></td>
+    <td>不同用途的 TTL 与审计口径不同；留一个万能 purpose 等于没有审计</td>
+  </tr>
+  <tr>
+    <td>URL 只读、5 分钟、不可列目录</td>
+    <td>与下载预签名同一个有效期；超时重新要一次，不缓存长链</td>
+  </tr>
+  <tr>
+    <td>≤50MB 流式读进内存，&gt;50MB 落临时目录，任务结束即删</td>
+    <td>大文件不进内存；临时文件不许跨任务复用</td>
+  </tr>
+</table>
+<p>
+  回写走另一条：<code>POST /api/v1/internal/files</code>（同样是 <code>X-Internal-Key</code> +
+  <code>X-On-Behalf-Of</code>，带 <code>tenantId</code> 与 <code>dirId</code>），返回 <code>fileId</code>。
+  结果大的（图片、音频）先登记再拿预签名 PUT，别把字节塞进一次 multipart。
+</p>
+<div class="note">
+  内部写入一样占租户配额，超限同样是 <code>30003</code>。这条容易漏：AI 生成十个图把空间写满，
+  用户再去传文件时才发现——错不在文件服务，错在生成时没拦。
+</div>
+<p>
+  <code>/internal/*</code> 前缀<b>不配进 nginx</b>（见「网关与部署」）：公网访问它应该直接 404。 服务间只有
+  <code>server → agent/tools</code> 与 <code>agent/tools → cloud</code> 两个方向，都用
+  <code>X-Internal-Key</code>，都不借用户的令牌。
+</p>
+
+<h2>长任务：提交拿 jobId，再轮询</h2>
+<div class="code">
+  <div class="ln">POST /api/v1/tools/style-transfer { "fileId": "f_123", "style": "ink" }</div>
+  <div class="ln">→ { "code": 0, "data": { "jobId": "j_5c1f" } }</div>
+  <div class="ln"></div>
+  <div class="ln">GET /api/v1/tools/jobs/j_5c1f</div>
+  <div class="ln">→ { "code": 0, "data": { "status": "running", "progress": 0.6 } }</div>
+  <div class="ln">→ { "code": 0, "data": { "status": "done", "fileId": "f_456" } }</div>
+</div>
+<table>
+  <tr>
+    <th><code>status</code></th>
+    <th>含义</th>
+    <th>客户端</th>
+  </tr>
+  <tr>
+    <td><code>queued</code> / <code>running</code></td>
+    <td>排队或处理中，<code>progress</code> 是 0~1</td>
+    <td>按 1~2 秒间隔轮询，显示进度</td>
+  </tr>
+  <tr>
+    <td><code>done</code></td>
+    <td>结果已回写文件总线，给的是 <code>fileId</code></td>
+    <td>停止轮询，拿 fileId 去取文件</td>
+  </tr>
+  <tr>
+    <td><code>failed</code></td>
+    <td>失败，带 <code>code</code> 与可直接展示的 <code>message</code></td>
+    <td>停止轮询，报错；不要自动重提交</td>
+  </tr>
+</table>
+<p>
+  结果不放在响应体里，而是<b>再走一次文件总线</b>：大图不适合塞进 JSON，也顺便继承了鉴权与配额。任务状态存 Redis 带
+  TTL，过期后查不到就按"任务已失效"处理。
+</p>
+
+<h2>错误码与配额</h2>
+<table>
+  <tr>
+    <th>码</th>
+    <th>含义</th>
+    <th>客户端该做什么</th>
+  </tr>
+  <tr>
+    <td><code>60001</code></td>
+    <td>配额用尽（token 或次数）</td>
+    <td>提示额度与重置时间，不重试</td>
+  </tr>
+  <tr>
+    <td><code>60002</code></td>
+    <td>模型超时</td>
+    <td>可重试一次，仍失败就降级到"稍后再试"</td>
+  </tr>
+  <tr>
+    <td><code>60003</code></td>
+    <td>内容被拦截</td>
+    <td>原样展示提示，不改写、不绕过</td>
+  </tr>
+  <tr>
+    <td><code>60004</code></td>
+    <td>模型或上游不可用（含熔断中）</td>
+    <td>提示稍后，别连点</td>
+  </tr>
+  <tr>
+    <td><code>60005</code></td>
+    <td>输出解析失败（结构化抽取时模型没按格式回）</td>
+    <td>提示重试一次，仍失败转人工兜底</td>
+  </tr>
+  <tr>
+    <td><code>90003</code></td>
+    <td>限流</td>
+    <td>按 <code>Retry-After</code> 退避</td>
+  </tr>
+</table>
+<p>
+  分界只有一条：<b>和模型有关的一律 6xxx，和模型无关的一律 9xxx</b>。所以
+  <code>povgame-tools</code> 模型未加载、推理超时、输入不合规也走 <code>60004</code> / <code>60002</code>，不另开 9xxx
+  分支；<code>90001</code> / <code>90002</code> /
+  <code>90003</code> 只留给"进程内部错误、依赖不可用、限流"这类与模型无关的失败。客户端因此只需要一套 AI 错误分支，跨
+  agent 与 tools 通用。
+</p>
+<p>
+  计量在 agent 里做：每次调用解析上游 <code>usage</code> 落一行进
+  <code>t_usage</code>（只增不删、按租户聚合），流式请求在最后一个分片单独取
+  usage。配额与用量不是一回事：配额是上限（<code>t_quota</code>），用量是流水。
+</p>
+
+<h2>客户端要守的四条</h2>
+<ol>
+  <li><b>凭据只在服务端</b>：任何第三方 LLM 的 Key 都不许出现在前端代码或安装包里。</li>
+  <li><b>断了要收尾</b>：SSE 断开或用户离开页面时调 <code>stop</code>，否则上游还在跑、还在扣 token。</li>
+  <li
+    ><b>端侧只做增强</b>：TensorFlow.js 的结果不可信、也无法计费，不能当作唯一判定；必须有服务端兜底路径（见「AI
+    能力归属」）。</li
+  >
+  <li
+    ><b>别自己拼提示词里的权限</b>：agent 只信 token 里的 <code>tenantId</code>，业务上下文由 server
+    传，不由客户端声明。</li
+  >
+</ol>

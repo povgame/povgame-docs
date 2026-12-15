@@ -1,0 +1,45 @@
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="#/product">
+      <img class="brand-mark" src="./logo.png" alt="PovGame" width="30" height="30" />
+      <span class="brand-text">PovGame</span>
+      <span class="brand-sub">技术文档</span>
+    </a>
+    <div class="top-search"><ui-search></ui-search></div>
+    <div class="top-right">
+      <button class="print-btn" z-print title="打印当前页（Ctrl/Cmd + P）">
+        <span class="print-ico"></span><span>打印当前页</span>
+      </button>
+      <span class="repo-chip">12 仓库 · 1 契约</span>
+      <button class="icon-btn" z-theme></button>
+    </div>
+  </div>
+  <nav class="top-nav">
+    <div class="top-nav-inner" z-html="nav"></div>
+  </nav>
+</header>
+
+<div class="shell">
+  <ui-sider></ui-sider>
+
+  <main class="main">
+    <div class="crumb" z-text="crumb"></div>
+    <router></router>
+    <footer class="foot">
+      <span>PovGame 技术文档</span>
+      <span class="foot-dot">·</span>
+      <span><a href="https://oi-contrib.github.io/Zipaper" target="_blank" rel="noopener">Zipaper</a></span>
+      <span class="foot-ml">提供框架支持</span>
+      <span class="foot-right">
+        <span>© 2026</span>
+        <a href="https://zxl20070701.github.io/notebook/home.html" target="_blank" rel="noopener">zxl20070701</a>
+        <span class="foot-dot">·</span>
+        <span class="foot-motto">走一步，再走一步</span>
+      </span>
+    </footer>
+  </main>
+
+  <ui-toc></ui-toc>
+</div>
+
+<ui-lightbox></ui-lightbox>

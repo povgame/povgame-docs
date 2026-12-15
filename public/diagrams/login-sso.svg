@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 540" width="1120" height="540" role="img" aria-label="扫码登录：票据三态">
+  <title>扫码登录：票据三态</title>
+  <style>
+    text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif; }
+    .bg { fill:#ffffff; }
+    .box { fill:#f6f7f9; stroke:#dcdfe4; stroke-width:1; }
+    .box-hi { fill:#ffffff; stroke:#c3c9d2; stroke-width:1; }
+    .chip { fill:#ffffff; stroke:#dcdfe4; stroke-width:1; }
+    .t { fill:#1f2328; font-size:18px; font-weight:600; }
+    .t-sm { fill:#1f2328; font-size:15.5px; font-weight:600; }
+    .s { fill:#5b6270; font-size:14.5px; }
+    .s-xs { fill:#828a96; font-size:13px; }
+    .mono { font-family:'SF Mono', Menlo, Consolas, monospace; fill:#5b6270; font-size:13.5px; }
+    .arr { stroke:#9aa1ab; stroke-width:1.4; fill:none; }
+    .arr-hi { stroke:#5b6270; stroke-width:1.6; fill:none; }
+    .lbl { fill:#68707d; font-size:13.5px; }
+    .tag { fill:#fff; stroke:#dcdfe4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="1120" height="540"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa1ab"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6270"/>
+    </marker>
+  </defs>
+<rect class="box-hi" x="30" y="36" width="300" height="96" rx="10"/><text class="t-sm" x="48" y="63">① 网页请求扫码</text><text class="s" x="48" y="88">服务端生成一次性 ticket</text><text class="s" x="48" y="110">二维码里只放它</text><rect class="tag" x="238" y="48" width="78" height="22" rx="11"/><text class="s-xs" x="277" y="63" text-anchor="middle">pending</text><rect class="box-hi" x="410" y="36" width="300" height="96" rx="10"/><text class="t-sm" x="428" y="63">② 手机 / 桌面端确认</text><text class="s" x="428" y="88">POST /auth/sso/confirm</text><text class="s" x="428" y="110">已登录设备证明是同一人</text><rect class="tag" x="616" y="48" width="80" height="22" rx="11"/><text class="s-xs" x="656" y="63" text-anchor="middle">confirmed</text><rect class="box-hi" x="770" y="36" width="320" height="96" rx="10"/><text class="t-sm" x="788" y="63">③ 网页换 token</text><text class="s" x="788" y="88">GET /auth/sso/state · POST …/exchange</text><text class="s" x="788" y="110">只拿自己平台的一对 token</text><path class="arr" d="M330,88 L410,88" marker-end="url(#a)"/><text class="lbl" x="370" y="76" text-anchor="middle">扫码</text><path class="arr" d="M710,88 L770,88" marker-end="url(#a)"/><text class="lbl" x="740" y="76" text-anchor="middle">轮询</text><rect class="box" x="30" y="224" width="300" height="88" rx="10"/><text class="t-sm" x="48" y="251">30 秒没人确认</text><text class="s" x="48" y="276">票据到 expires_at 直接失效</text><path class="arr" d="M180,132 L180,224" marker-end="url(#a)"/><text class="lbl" x="192" y="190" text-anchor="start">超时</text><rect class="box" x="410" y="224" width="300" height="88" rx="10"/><text class="t-sm" x="428" y="251">exchange 之后</text><text class="s" x="428" y="276">used = 1，票据不可重放</text><rect class="box" x="770" y="224" width="320" height="88" rx="10"/><text class="t-sm" x="788" y="251">网页拿到 access + refresh</text><text class="s" x="788" y="276">之后按普通登录态处理</text><path class="arr" d="M930,132 L930,224" marker-end="url(#a)"/><path class="arr" d="M770,268 L710,268" marker-end="url(#a)"/><text class="s" x="24" y="392" text-anchor="start">三态：pending → confirmed → used，另有一条 pending → expired 的超时分支。</text><text class="s" x="24" y="424" text-anchor="start">票据只证明「这次确认发生过」，换出来的 token 属于网页自己；设备与网页的登录态互不共用。</text><text class="s" x="24" y="456" text-anchor="start">为什么不让设备把 token 传给网页：那样票据就成了 token 的搬运工，泄露一次等于泄露一个登录态。</text><text class="s" x="24" y="488" text-anchor="start">实现约束：ticket 存哈希、只能 exchange 一次、30 秒过期；确认端必须是已登录设备。</text></svg>

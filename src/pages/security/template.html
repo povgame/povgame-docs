@@ -1,0 +1,228 @@
+<h1>安全基线</h1>
+<p class="lede">
+  安全不是"加个登录"。它的假设是：<b>每一个输入都是恶意的，每一个客户端都不可信，每一个 ID 都可能被猜</b>。
+</p>
+
+<h2>威胁模型</h2>
+<table>
+  <tr>
+    <th>谁</th>
+    <th>从哪进来</th>
+    <th>想干什么</th>
+    <th>主要防线</th>
+  </tr>
+  <tr>
+    <td>匿名者</td>
+    <td>公网 REST</td>
+    <td>撞库、刷接口、探测接口是否存在</td>
+    <td>登录锁定、限流、统一错误提示</td>
+  </tr>
+  <tr>
+    <td>普通登录用户</td>
+    <td>REST / WS</td>
+    <td>访问没开通的产品、越权读别人数据</td>
+    <td>产品准入、租户 + 对象级归属校验</td>
+  </tr>
+  <tr>
+    <td>同一租户的低权限成员</td>
+    <td>REST</td>
+    <td>调用管理员接口</td>
+    <td>角色校验在服务端，不靠界面隐藏</td>
+  </tr>
+  <tr>
+    <td>被盗号的用户</td>
+    <td>任意端</td>
+    <td>冒用身份</td>
+    <td>短有效期 + 踢设备、登录日志可查</td>
+  </tr>
+  <tr>
+    <td>恶意文件</td>
+    <td>上传接口</td>
+    <td>塞脚本、撑爆存储、路径穿越</td>
+    <td>白名单 + 魔数、配额、key 由服务端生成</td>
+  </tr>
+</table>
+
+<h2>五道防线</h2>
+<table>
+  <tr>
+    <th>防线</th>
+    <th>做法</th>
+    <th>常见漏法</th>
+  </tr>
+  <tr>
+    <td>认证</td>
+    <td>统一过滤器验 JWT；WS 握手单独做同样三步</td>
+    <td>WS 忘了验、健康检查接口顺手放行了业务路径</td>
+  </tr>
+  <tr>
+    <td>授权</td>
+    <td>租户成员 + 产品准入 + 角色 + 对象归属，四层都查</td>
+    <td>只查"登录了"就放行；把 <code>tenantId</code> 从参数读</td>
+  </tr>
+  <tr>
+    <td>输入</td>
+    <td>参数校验（长度/枚举/范围）、SQL 全参数化、输出转义</td>
+    <td>拼接 SQL；用用户提供的文件名当存储 key</td>
+  </tr>
+  <tr>
+    <td>传输</td>
+    <td>HTTPS；预签名 URL 短时效；密钥只在环境变量</td>
+    <td>把永久直链发给前端；密钥写进仓库</td>
+  </tr>
+  <tr>
+    <td>滥用</td>
+    <td>限流、登录锁定、幂等键、上传大小与类型</td>
+    <td>只在前端限制大小；幂等靠"用户不会点两次"</td>
+  </tr>
+</table>
+
+<h2>越权是最大的一类风险</h2>
+<div class="note">
+  判断"你能不能看这个文件"不能看<b>你有没有登录</b>，要看<b>这个对象是不是你的</b>。凡是拿 ID
+  查数据的接口，都要多问一句：这个 ID 属于当前租户、当前用户吗？
+</div>
+<div class="code">
+  <div class="ln">GET /api/v1/files/{fileId}/url</div>
+  <div class="ln">✗ 只验 token → 换个 fileId 就能下别人的文件</div>
+  <div class="ln">✓ 验 token → 取上下文 tenantId → 查 t_file 的 tenant_id/owner → 不一致 30007</div>
+</div>
+<p>同理适用于：文档 ID、房间号、仓库 ID、会话 ID、分享码。<b>ID 不可猜不等于不用校验</b>。</p>
+
+<h2>文件与路径</h2>
+<table>
+  <tr>
+    <th>攻击</th>
+    <th>处理</th>
+  </tr>
+  <tr>
+    <td>上传可执行文件</td>
+    <td>后缀白名单 + 魔数校验；脚本、可执行一律拒</td>
+  </tr>
+  <tr>
+    <td>路径穿越（<code>../../etc/passwd</code>）</td>
+    <td>文件名只做展示；存储 key 由服务端按 UUID 生成，永不拼接用户输入</td>
+  </tr>
+  <tr>
+    <td>盗链 / 长期外泄</td>
+    <td>一律预签名短链，不暴露桶直链；上传地址 15 分钟、下载地址 5 分钟</td>
+  </tr>
+  <tr>
+    <td>撑爆空间</td>
+    <td>单文件上限 + 租户配额，双限；分片上传也要先校验总大小</td>
+  </tr>
+  <tr>
+    <td>类型伪装</td>
+    <td>只信魔数，不信 <code>Content-Type</code> 与后缀</td>
+  </tr>
+</table>
+
+<h2>密码与密钥</h2>
+<table>
+  <tr>
+    <th>对象</th>
+    <th>规则</th>
+  </tr>
+  <tr>
+    <td>用户密码</td>
+    <td>BCrypt(10)；错误提示统一；连错锁定</td>
+  </tr>
+  <tr>
+    <td>refreshToken</td>
+    <td>库里只存哈希；轮换使用；可吊销</td>
+  </tr>
+  <tr>
+    <td>JWT 私钥</td>
+    <td>只在 server 环境变量；不进仓库、不进镜像</td>
+  </tr>
+  <tr>
+    <td>服务间密钥</td>
+    <td>内网 <code>X-Internal-Key</code>，与用户 token 分开</td>
+  </tr>
+  <tr>
+    <td>数据库 / MinIO 口令</td>
+    <td>开发用弱口令可以，生产必须换；账号最小权限</td>
+  </tr>
+</table>
+<p>JWT 内容是<b>明文可解码</b>的：签名只保证没被篡改。所以 token 里绝不放手机号、密码、内部备注。</p>
+
+<h2>滥用防护</h2>
+<table>
+  <tr>
+    <th>面</th>
+    <th>阈值 / 做法</th>
+  </tr>
+  <tr>
+    <td>匿名接口</td>
+    <td>60 次/分钟/IP</td>
+  </tr>
+  <tr>
+    <td>登录后接口</td>
+    <td>300 次/分钟/用户</td>
+  </tr>
+  <tr>
+    <td>登录</td>
+    <td>同账号 5 分钟内 5 次失败锁 15 分钟；对高风险 IP 或批量注册，在锁定前再加一道验证码</td>
+  </tr>
+  <tr>
+    <td>AI 与文件</td>
+    <td>按租户配额；AI 另有单用户日限额，防账单爆炸</td>
+  </tr>
+  <tr>
+    <td>写操作</td>
+    <td><code>Idempotency-Key</code> 24 小时内同 key 返回首次结果</td>
+  </tr>
+</table>
+
+<h2>日志与审计</h2>
+<ul>
+  <li
+    ><b>要记</b>：登录成功/失败、改密、停用产品、删除数据、越权被拒（<code>30007</code>、<code>20003</code>
+    也打日志）。</li
+  >
+  <li><b>不记</b>：token、密码、文件字节、完整请求体里的敏感字段。</li>
+  <li><b>要能串</b>：<code>traceId</code> 贯穿网关 → 服务 → SQL，用户报障只给这一个 ID。</li>
+  <li><b>要能查</b>：登录日志保留最近 30 条给用户看；服务端日志按天切割保留 14 天。</li>
+</ul>
+
+<h2>供应链与运维</h2>
+<table>
+  <tr>
+    <th>项</th>
+    <th>做法</th>
+  </tr>
+  <tr>
+    <td>依赖</td>
+    <td>版本锁死（见「技术栈与版本」）；不追新，半年一评估</td>
+  </tr>
+  <tr>
+    <td>端口</td>
+    <td>只暴露 80/443；8080~8084 走内网；Gitea 只监听 <code>127.0.0.1</code></td>
+  </tr>
+  <tr>
+    <td>账号</td>
+    <td>应用账号不用 root；数据库账号按库授权</td>
+  </tr>
+  <tr>
+    <td>备份</td>
+    <td>每日备份 + 每月真恢复一次；备份文件不放公网可读目录</td>
+  </tr>
+  <tr>
+    <td>构建</td>
+    <td>不在生产机上编译；产物与运行环境同平台</td>
+  </tr>
+</table>
+
+<h2>上线前自查（10 条）</h2>
+<ol>
+  <li>去掉 token 访问任意业务接口，是否全部 20001？</li>
+  <li>把 <code>X-Tenant-Id</code> 改成别人的租户，是否 20005？</li>
+  <li>把 fileId / docId 换成别人的，是否 <code>30007</code>（文件）或 <code>20003</code>（文档）？</li>
+  <li>给未开通产品的租户直接调接口，是否 20006？</li>
+  <li>普通成员调管理接口，是否 20003？</li>
+  <li>上传 <code>.jsp</code> / <code>.exe</code> / 双后缀文件，是否被拒？</li>
+  <li>文件名带 <code>../</code>，对象 key 是否仍是服务端生成的 UUID？</li>
+  <li>连续错 5 次密码，第 6 次是否被锁且提示不泄露账号是否存在？</li>
+  <li>刷新 token 时并发 5 个请求，是否只发生一次轮换？</li>
+  <li>日志里 grep 一遍，是否出现 token / 密码 / 手机号明文？</li>
+</ol>

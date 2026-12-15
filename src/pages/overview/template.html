@@ -1,0 +1,234 @@
+<h1>系统全景</h1>
+<p class="lede">
+  PovGame
+  不是一个产品，而是一个平台：<b>底座只建一次，产品往上加</b>。这份文档只讲技术与被所有产品共用的基础能力——系统怎么分层、请求怎么走、契约怎么定、东西怎么打包和扩；某个产品怎么玩，写在那个产品自己的
+  README 里。
+</p>
+
+<h2>三层结构</h2>
+<figure class="figure">
+  <img
+    src="./diagrams/overview-layers.svg"
+    alt="PovGame 三层结构：产品层、四条总线组成的底座、基础设施；箭头向下表示依赖"
+  />
+  <figcaption>三层结构：产品只经四条总线调用底座，产品之间不互相调用。</figcaption>
+</figure>
+
+<p>
+  平台的商业逻辑是"每加一个产品，工作量等于写这个产品本身"。落到技术上就是一句约束：<b
+    >身份、目录、文件、AI 只做一份，产品层只调用不复制</b
+  >。
+</p>
+
+<h2>四条总线</h2>
+<table>
+  <tr>
+    <th>总线</th>
+    <th>归属</th>
+    <th>回答的问题</th>
+    <th>谁必须经过它</th>
+  </tr>
+  <tr>
+    <td>身份</td>
+    <td><code>server</code> 的 <code>identity</code> 包</td>
+    <td>你是谁、你能不能进</td>
+    <td>所有端、所有产品</td>
+  </tr>
+  <tr>
+    <td>产品目录</td>
+    <td><code>server</code> 的 <code>catalog</code> 包</td>
+    <td>这个租户开通了哪些产品</td>
+    <td>每个业务接口 + WS 握手</td>
+  </tr>
+  <tr>
+    <td>文件</td>
+    <td><code>povgame-cloud</code>（Go）</td>
+    <td>文件放哪、谁能下</td>
+    <td>任何需要存文件的业务</td>
+  </tr>
+  <tr>
+    <td>AI</td>
+    <td><code>povgame-agent</code>（Python）</td>
+    <td>模型怎么调、用量怎么记</td>
+    <td>任何需要 AI 的业务</td>
+  </tr>
+</table>
+
+<h2>12 个仓库</h2>
+<p>
+  目录名就是仓库名，一个目录一个仓库。全部托管在<a
+    class="gap"
+    href="https://github.com/povgame"
+    target="_blank"
+    rel="noopener"
+    >github.com/povgame</a
+  >，点开下表里的仓库名就是对应的代码库。技术栈不是"想用什么用什么"，而是按活分派：Java 做业务规则与事务，Go
+  做文件流与高并发，Python 做 AI 生态。
+</p>
+
+<table>
+  <tr>
+    <th>仓库</th>
+    <th>语言 / 框架</th>
+    <th>职责（技术视角）</th>
+    <th>端口</th>
+    <th>它的边界</th>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-server" target="_blank" rel="noopener"
+        ><code>povgame-server</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>JDK 21 · Spring Boot 3.5</td>
+    <td>模块化单体：身份、目录、业务规则、WS 网关</td>
+    <td>8080</td>
+    <td>只管业务规则与事务，不转发文件字节</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-web" target="_blank" rel="noopener"
+        ><code>povgame-web</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>React 19 · TS · Vite</td>
+    <td>用户前台（含手机浏览器响应式）</td>
+    <td>5173 / 80</td>
+    <td>只管界面，不做业务判定</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-cloud" target="_blank" rel="noopener"
+        ><code>povgame-cloud</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Go 1.24 · Gin</td>
+    <td>上传下载、对象存储、配额、预签名</td>
+    <td>8081</td>
+    <td>只管文件与配额，不碰业务表</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-git" target="_blank" rel="noopener"
+        ><code>povgame-git</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Go · 内嵌 Gitea</td>
+    <td>代码托管与流水线网关（不碰 Gitea 数据库）</td>
+    <td>8082</td>
+    <td>只走 Gitea REST，不读写它的库</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-agent" target="_blank" rel="noopener"
+        ><code>povgame-agent</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Python 3.12 · FastAPI<br /><span class="dim">（LangGraph 编排）</span></td>
+    <td>AI 网关、知识库、模型调用与计量</td>
+    <td>8083</td>
+    <td>只管模型与检索，不碰业务表</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-tools" target="_blank" rel="noopener"
+        ><code>povgame-tools</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Python 3.12 · FastAPI</td>
+    <td>无状态算力：PyTorch 推理（向量化 / 分类 / 风格迁移）、图像与文档处理</td>
+    <td>8084</td>
+    <td>无状态，不建库</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-admin" target="_blank" rel="noopener"
+        ><code>povgame-admin</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Vue 3.5 · Vite</td>
+    <td>管理台（用户、租户、产品、内容）</td>
+    <td>5174</td>
+    <td>只调 server，不直连数据库</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-desktop" target="_blank" rel="noopener"
+        ><code>povgame-desktop</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Tauri 2 · Rust · React 19</td>
+    <td>桌面端：自带界面 + 本地同步盘</td>
+    <td>—</td>
+    <td>自带界面</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-android" target="_blank" rel="noopener"
+        ><code>povgame-android</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Kotlin · Jetpack Compose</td>
+    <td>安卓原生 App，直连 REST / WS</td>
+    <td>—</td>
+    <td>原生界面，不套 WebView</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-wx" target="_blank" rel="noopener"
+        ><code>povgame-wx</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>微信原生 WXML / WXSS / JS</td>
+    <td>微信小程序</td>
+    <td>—</td>
+    <td>原生界面，不套 WebView</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-alipay" target="_blank" rel="noopener"
+        ><code>povgame-alipay</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>支付宝原生 AXML / ACSS / JS</td>
+    <td>支付宝小程序</td>
+    <td>—</td>
+    <td>原生界面，不套 WebView</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-docs" target="_blank" rel="noopener"
+        ><code>povgame-docs</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Zipaper · Webpack 5</td>
+    <td>技术文档站 + 跨仓库契约副本</td>
+    <td>5175</td>
+    <td>纯静态，不依赖任何运行时</td>
+  </tr>
+</table>
+
+<h2>规则一份，界面六套</h2>
+<p>
+  六个客户端（web / admin / desktop / android / wx
+  /alipay）各写各的界面，之间<b>不共享组件、不共享状态管理、不共享源码</b>。唯一共享的是接口契约。这是有意的取舍：
+</p>
+<ul>
+  <li><b>规则只有一份</b>：权限、配额、算分、胜负判定全在 <code>server</code>，客户端只负责"画出来 + 发请求"。</li>
+  <li>
+    <b>界面只能各写</b>：小程序没有 DOM，Compose
+    不是网页，桌面要碰本地文件系统。硬抽公共组件，会抽出一个谁都不像的中间层。
+  </li>
+  <li><b>重复是可见成本</b>：几十行请求封装抄六遍，比引入跨端框架的隐形成本低——后者出问题时根本分不清是谁的锅。</li>
+  <li><b>代价提前认</b>：改一条交互要改六处时，先问"这真是六端都需要的规则吗"，多数答案是"不是，让它留在某一端"。</li>
+</ul>
+
+<h2>接着往下看</h2>
+<p>
+  这一页只回答"整体长什么样"。想先弄清这东西给谁用、为什么这么切，回「PovGame
+  是什么」；想动手改代码，下一步是「分层与边界」——那张依赖表决定了某个改动该落在哪个仓库。
+</p>
+<div class="note">
+  本站不写某一个产品的业务玩法——一盘棋怎么下、一篇文档怎么排版，属于各产品自己的 README
+  与需求文档。但<b>被所有产品共用的基础能力属于技术范围</b>：账号、权限、文件、实时、AI，都写在这里，并且写到接口一级。
+</div>

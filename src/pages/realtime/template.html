@@ -1,0 +1,220 @@
+<h1>实时通道</h1>
+<p class="lede">
+  WebSocket 是"多端共用的一根线"，不是某个游戏的私有管道。设计目标只有三条：握手可信、消息有序、断了能续。
+</p>
+
+<h2>握手：三件事必须在升级前做完</h2>
+<figure class="figure">
+  <img src="./diagrams/realtime.svg" alt="实时通道握手四步：验 token、定租户、查产品目录、升级并登记会话" />
+  <figcaption>握手四步都在建立连接之前做完；失败分别给 4001 与 4002。</figcaption>
+</figure>
+<div class="note">
+  WebSocket 进不了 Spring 的拦截器链，这三步必须在 <code>HandshakeInterceptor</code> 里手写。漏掉第
+  ③步，任何登录用户都能直连任意产品。
+</div>
+
+<h2>消息信封</h2>
+<div class="code">
+  <div class="ln">{ "type": "move", "seq": 13, "data": { "x": 7, "y": 8 }, "ts": 1733123456789 }</div>
+</div>
+<table>
+  <tr>
+    <th>字段</th>
+    <th>作用</th>
+    <th>约束</th>
+  </tr>
+  <tr>
+    <td><code>type</code></td>
+    <td>路由到哪个处理器</td>
+    <td>固定枚举，未知类型直接忽略并记日志</td>
+  </tr>
+  <tr>
+    <td><code>seq</code></td>
+    <td>房间内单调递增序号</td>
+    <td>由服务端分配，客户端不得自增</td>
+  </tr>
+  <tr>
+    <td><code>data</code></td>
+    <td>载荷</td>
+    <td>只放业务字段，不放身份（身份来自连接）</td>
+  </tr>
+  <tr>
+    <td><code>ts</code></td>
+    <td>服务端时间戳</td>
+    <td>用于对齐与排查延迟</td>
+  </tr>
+</table>
+
+<h2>典型消息</h2>
+<table>
+  <tr>
+    <th>方向</th>
+    <th>type</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td>C → S</td>
+    <td><code>join</code></td>
+    <td>进入房间（握手后第一条，带 <code>roomNo</code>）</td>
+  </tr>
+  <tr>
+    <td>S → C</td>
+    <td><code>joined</code></td>
+    <td>返回房间快照：按 <code>seq</code> 重放的完整棋局 + 当前回合</td>
+  </tr>
+  <tr>
+    <td>C → S</td>
+    <td><code>move</code></td>
+    <td>落子意图（坐标）</td>
+  </tr>
+  <tr>
+    <td>S → C</td>
+    <td><code>state</code></td>
+    <td>落子结果广播：新一手 + 回合切换 + 终局标记</td>
+  </tr>
+  <tr>
+    <td>C ↔ S</td>
+    <td><code>ping</code> / <code>pong</code></td>
+    <td>30s 心跳，两次未回应视为断线</td>
+  </tr>
+  <tr>
+    <td>S → C</td>
+    <td><code>error</code></td>
+    <td>业务失败（<code>code</code> 与 REST 同义），不断开</td>
+  </tr>
+</table>
+
+<h2>连接地址与订阅</h2>
+<p> 实时通道不是 REST，只有两条约定：怎么连上来，连上来之后发什么。这两条都属于契约，客户端照着实现即可。 </p>
+<table>
+  <tr>
+    <th>项</th>
+    <th>约定</th>
+  </tr>
+  <tr>
+    <td>地址</td>
+    <td
+      ><code>wss://{host}/ws?token={accessToken}</code>；token 也允许放
+      <code>Sec-WebSocket-Protocol</code>，避免落进网关访问日志</td
+    >
+  </tr>
+  <tr>
+    <td>必带头</td>
+    <td><code>X-Tenant-Id</code>、<code>X-Client-Platform</code>、<code>X-Request-Id</code>，握手时校验</td>
+  </tr>
+  <tr>
+    <td>首个动作</td>
+    <td
+      >必须发 <code>join</code>（带 <code>roomNo</code> 或 <code>topic</code>），90 秒内不发即断开，码
+      <code>4003</code></td
+    >
+  </tr>
+  <tr>
+    <td>订阅</td>
+    <td>一期只允许订阅<b>自己所属租户</b>内的房间与主题；越租户订阅在 <code>join</code> 时就返回 <code>4002</code></td>
+  </tr>
+  <tr>
+    <td>心跳</td>
+    <td>客户端每 30 秒发 <code>ping</code>，两次未收到 <code>pong</code> 视为断线并重连</td>
+  </tr>
+  <tr>
+    <td>重连</td>
+    <td
+      >重连后带 <code>lastSeq</code> 发
+      <code>join</code>，服务端从该序号之后补发；补不上（超出留存窗口）返回完整快照</td
+    >
+  </tr>
+</table>
+<div class="code">
+  <div class="ln">C → S { "type": "join", "data": { "roomNo": "R-2048", "lastSeq": 12 } }</div>
+  <div class="ln">S → C { "type": "joined", "seq": 13, "data": { "snapshot": { … }, "turnSeat": 1 } }</div>
+</div>
+
+<h2>为什么快照重放而不是只推增量</h2>
+<p>
+  客户端重连时手里的状态可能是错的（本地缓存、乱序、丢帧）。只给增量，等于要求客户端永远正确； 给快照 +
+  <code>seq</code>，客户端可以无条件覆盖本地状态。代价是一帧大一点，但换来的是"任何时刻重连都回到一致状态"。
+</p>
+
+<h2>关闭码</h2>
+<table>
+  <tr>
+    <th>码</th>
+    <th>含义</th>
+    <th>客户端该做什么</th>
+  </tr>
+  <tr>
+    <td>1000</td>
+    <td>正常关闭</td>
+    <td>不重连</td>
+  </tr>
+  <tr>
+    <td>1001</td>
+    <td>服务端重启 / 维护</td>
+    <td>指数退避重连</td>
+  </tr>
+  <tr>
+    <td>4001</td>
+    <td>token 无效或过期</td>
+    <td>先 refresh，成功再重连；失败跳登录</td>
+  </tr>
+  <tr>
+    <td>4002</td>
+    <td>产品未开通</td>
+    <td>不重连，提示开通</td>
+  </tr>
+  <tr>
+    <td>4003</td>
+    <td>被顶号 / 会话失效</td>
+    <td>不重连，提示已在别处登录</td>
+  </tr>
+  <tr>
+    <td>4004</td>
+    <td>房间不存在或已结束</td>
+    <td>不重连，回大厅</td>
+  </tr>
+</table>
+<p>客户端必须按码区分"能不能重连"：所有异常一律重连会打出请求风暴，反而把服务打挂。</p>
+
+<h2>丢帧与补漏</h2>
+<ol>
+  <li>客户端记录本地最大 <code>seq</code>。</li>
+  <li>收到 <code>seq</code> 跳号（期望 14 收到 16）→ 说明中间丢了，主动发 <code>sync?from=14</code>。</li>
+  <li>服务端按 <code>t_move</code> 里 <code>seq &gt; from</code> 的记录补齐，一次补完。</li>
+  <li>补不齐（太久没连上）→ 直接重发整个快照，客户端整盘覆盖。</li>
+</ol>
+<p>这样"断线重连"和"手机切后台回来"是同一套逻辑：拉快照，不是增量重放协议。</p>
+
+<h2>连接管理</h2>
+<table>
+  <tr>
+    <th>问题</th>
+    <th>做法</th>
+  </tr>
+  <tr>
+    <td>单机多房间</td>
+    <td>会话表 <code>ConcurrentHashMap&lt;roomNo, Set&lt;Session&gt;&gt;</code>，room 级锁保证一手操作的原子性</td>
+  </tr>
+  <tr>
+    <td>多实例</td>
+    <td>
+      部署形态是单实例，房间状态在进程内；要扩到多实例，必须先补 Redis Pub/Sub 广播
+      +房间一致性哈希，否则同一房间的会话会落在两台机器上
+    </td>
+  </tr>
+  <tr>
+    <td>慢客户端</td>
+    <td>发送用有界队列，满了断开该会话而不是拖垮服务端</td>
+  </tr>
+  <tr>
+    <td>心跳</td>
+    <td>服务端 30s 主动 ping，2 次无 pong 关闭；客户端不得依赖浏览器自动保活</td>
+  </tr>
+</table>
+
+<h2>服务端权威的边界</h2>
+<ul>
+  <li>坐标合法性、回合归属、终局判定<b>只在服务端</b>；客户端不预判，避免"本地显示赢了但服务端判输"。</li>
+  <li>服务端广播的永远是"结果"，不是"操作"：客户端不做本地回放，只按 <code>seq</code> 覆盖状态。</li>
+  <li>WS 只做实时，不做"唯一入口"：房间列表、战绩、复盘都走 REST，断线也能看。</li>
+</ul>

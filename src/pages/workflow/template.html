@@ -1,0 +1,278 @@
+<h1>研发流程</h1>
+<p class="lede">
+  一个人写十二个仓库，纪律不是给别人看的，是让三个月后的自己还能改得动。这一页只定三件事：怎么提交、什么算通过、契约怎么防止两边写歪。
+</p>
+
+<h2>分支与主干</h2>
+<table class="wrap">
+  <tr>
+    <th>规则</th>
+    <th>做法</th>
+    <th>为什么</th>
+  </tr>
+  <tr>
+    <td><code>main</code> 永远可构建</td>
+    <td>提交前跑一遍检查脚本，全绿才推；红了先修，不带病推</td>
+    <td>主干坏了，其他 11 个仓库的联调全部停摆</td>
+  </tr>
+  <tr>
+    <td>一个分支一件事</td>
+    <td><code>feat/room-ws</code>、<code>fix/quota-race</code>（命名见「仓库、目录与命名」）</td>
+    <td>一个分支里混两件事，回滚时只能一起回滚</td>
+  </tr>
+  <tr>
+    <td>提交前自查，不等别人发现</td>
+    <td>用 <code>git diff --staged</code> 过一眼，再按「合并前问五句」过一遍</td>
+    <td>单人开发没有 reviewer，自查是唯一的把关点</td>
+  </tr>
+  <tr>
+    <td>要合并就 squash</td>
+    <td>分支合入主干时压成一个提交</td>
+    <td>主干历史按"一件事一行"读得下去</td>
+  </tr>
+</table>
+<p>
+  跨仓库的改动（比如加一个接口）<b>必须拆成多次提交</b>，顺序是：先契约（docs 仓库），再服务端，最后客户端。
+  反过来先写客户端，等于先定了一个还没人承诺的接口。
+</p>
+<div class="note">
+  这套流程是<b>本地的</b>，不依赖任何托管平台的流水线：GitHub 在这里只当代码保管处，不做构建、不做检查。
+  好处是没有网络与额度依赖，坏处是"忘了跑脚本"没人拦你——所以脚本入口要固定成一个命令，别靠记。
+</div>
+
+<h2>提交信息</h2>
+<div class="code">
+  <div class="ln">type(scope): subject</div>
+  <div class="ln"></div>
+  <div class="ln">feat(cloud): 新增分片上传 complete 接口</div>
+  <div class="ln">fix(identity): 切租户后 refresh 未轮换</div>
+  <div class="ln">docs(gateway): 补 /ws/game 的 Upgrade 配置</div>
+</div>
+<table class="wrap">
+  <tr>
+    <th>段</th>
+    <th>取值</th>
+  </tr>
+  <tr>
+    <td><code>type</code></td>
+    <td
+      ><code>feat</code> / <code>fix</code> / <code>docs</code> / <code>refactor</code> / <code>test</code> /
+      <code>chore</code></td
+    >
+  </tr>
+  <tr>
+    <td><code>scope</code></td>
+    <td
+      >仓库内的模块名：<code>identity</code>、<code>catalog</code>、<code>cloud</code>、<code>ai</code>、<code>web</code>…</td
+    >
+  </tr>
+  <tr>
+    <td><code>subject</code></td>
+    <td>一句中文，说"做了什么"，不说"修改了一下"</td>
+  </tr>
+</table>
+<p>
+  <b>不提交</b>：构建产物（<code>dist/</code>、<code>target/</code>、<code>node_modules/</code>）、IDE 配置、
+  本地环境文件（<code>.env</code>）、含密钥的任何文件。这四个漏一个，历史里就永远删不干净。
+</p>
+
+<h2>检查脚本：每个仓库三条</h2>
+<p>
+  12 个仓库各有一个 <code>check.sh</code>（Windows 上是 <code>check.ps1</code>），做同样三件事：<code>lint</code> /
+  <code>test</code> / <code>build</code>，只有命令不同。提交前跑一次，全绿再推——<b>不用流水线，也不用联网</b>。
+</p>
+<div class="code">
+  <div class="ln"># povgame-cloud/check.sh —— 每个仓库长得都差不多</div>
+  <div class="ln">set -e # 任一步失败立刻停，别带着红灯往下跑</div>
+  <div class="ln">gofmt -l . | tee /tmp/fmt # lint</div>
+  <div class="ln">[ -s /tmp/fmt ] &amp;&amp; { echo "未格式化：见上"; exit 1; }</div>
+  <div class="ln">go vet ./... # lint</div>
+  <div class="ln">go test ./... # test</div>
+  <div class="ln">go build ./... # build</div>
+</div>
+<p>
+  把它挂在提交前是可选的：<code>ln -s ../../check.sh .git/hooks/pre-commit</code>。挂上以后忘了跑也会被拦住；
+  不想被拦就先手动跑，反正入口只有一个命令。
+</p>
+<table class="wrap">
+  <tr>
+    <th>仓库类型</th>
+    <th>lint</th>
+    <th>test</th>
+    <th>build</th>
+  </tr>
+  <tr>
+    <td>Java（server）</td>
+    <td><code>mvn -B -DskipTests compile</code></td>
+    <td><code>mvn -B test</code></td>
+    <td><code>mvn -B package -DskipTests</code></td>
+  </tr>
+  <tr>
+    <td>Go（cloud / git）</td>
+    <td><code>gofmt -l .</code> + <code>go vet ./...</code></td>
+    <td><code>go test ./...</code></td>
+    <td><code>go build ./...</code></td>
+  </tr>
+  <tr>
+    <td>Python（agent / tools）</td>
+    <td><code>ruff check .</code></td>
+    <td><code>pytest -q</code></td>
+    <td><code>python -m compileall src</code></td>
+  </tr>
+  <tr>
+    <td>前端（web / admin / desktop / docs）</td>
+    <td><code>npx prettier --check src</code></td>
+    <td>单测（有则跑，无则跳过并留 TODO）</td>
+    <td><code>npm ci &amp;&amp; npm run build</code></td>
+  </tr>
+  <tr>
+    <td>小程序（wx / alipay）</td>
+    <td><code>npx prettier --check src</code></td>
+    <td>纯函数单测</td>
+    <td>—（由开发者工具构建，脚本只做静态检查）</td>
+  </tr>
+</table>
+<div class="note">
+  检查脚本里不许出现"跳过测试"的开关。要跳过某个用例，就把它标记成 <code>skip</code> 并在提交信息里写清原因——
+  让"跳过"成为一次可见的决定，而不是一个习惯。
+</div>
+
+<h2>什么必须有测试</h2>
+<p>不追覆盖率数字。追一条更硬的规则：<b>改到哪条约定，就有一条用例钉住它。</b></p>
+<table class="wrap">
+  <tr>
+    <th>必须有</th>
+    <th>钉住什么</th>
+  </tr>
+  <tr>
+    <td>租户五检的判定</td>
+    <td
+      >无
+      token、租户不匹配（<code>20005</code>）、产品未开通（<code>20006</code>）、越权（<code>20003</code>）、配额超限（<code>30003</code>）各一条</td
+    >
+  </tr>
+  <tr>
+    <td>登记过的每个错误码</td>
+    <td>至少一个用例能触发它，且 <code>message</code> 与文案表一致</td>
+  </tr>
+  <tr>
+    <td>幂等</td>
+    <td>同一 <code>seq</code> 写两次只落一行；同一 refresh 用两次只成功一次</td>
+  </tr>
+  <tr>
+    <td>分片上传状态机</td>
+    <td><code>init → PUT × n → complete</code>，以及"少一片就 complete"必须失败</td>
+  </tr>
+  <tr>
+    <td>迁移脚本</td>
+    <td>空库从 V1 跑到最新能成功；跑两遍不报错</td>
+  </tr>
+</table>
+<p>
+  可以不写的：Controller 的参数绑定、纯展示组件、一次性数据修复脚本。这些写测试的收益低于维护成本，
+  写清楚"为什么没写"比硬写更有价值。
+</p>
+
+<h2>契约怎么防止两边写歪</h2>
+<p>
+  接口约定其实出现三次：这一站页面里给人看的表、代码里写死的常量与注解、六个端各自抄的类型定义。三处不一致时，
+  靠人眼查不出来。所以要有一份<b>机器能读</b>的中间产物，放在 docs 仓库的 <code>contracts/api/</code> 目录里。
+</p>
+<p>
+  它既不是给人读的文档（那是页面），也不是实现（那是代码），只有一个用途：让脚本比对"页面写了什么"和"代码里是什么"。
+  页面写给人看，yaml 写给脚本看，两者内容必须一致。
+</p>
+<table class="wrap">
+  <tr>
+    <th>文件</th>
+    <th>放什么</th>
+    <th>谁改</th>
+  </tr>
+  <tr>
+    <td><code>openapi/*.yaml</code></td>
+    <td>标准 OpenAPI 3，按前缀分文件：<code>auth.yaml</code>、<code>files.yaml</code>、<code>ai.yaml</code></td>
+    <td>加接口时与页面同一次提交里改</td>
+  </tr>
+  <tr>
+    <td><code>errors.json</code></td>
+    <td><code>code</code> → <code>message</code> → 哪个服务产出，一码一行</td>
+    <td>新增错误码时改；改完与代码里的枚举对齐</td>
+  </tr>
+  <tr>
+    <td><code>routes.json</code></td>
+    <td>前缀 → 服务 → 端口，与「网关与部署」的路由表逐行对应</td>
+    <td>新增一类接口时改</td>
+  </tr>
+</table>
+<div class="code">
+  <div class="ln">// contracts/api/errors.json（节选）</div>
+  <div class="ln">[</div>
+  <div class="ln" style="padding-left: 2ch">{ "code": 20005, "message": "租户不匹配", "owner": "server" },</div>
+  <div class="ln" style="padding-left: 2ch">{ "code": 30005, "message": "上传会话已失效", "owner": "cloud" }</div>
+  <div class="ln">]</div>
+  <div class="ln"></div>
+  <div class="ln">// contracts/api/routes.json（节选）</div>
+  <div class="ln">{ "/api/v1/files": { "service": "cloud", "port": 8081 },</div>
+  <div class="ln" style="padding-left: 2ch">"/api/v1/ai": { "service": "agent", "port": 8083 } }</div>
+</div>
+<p>docs 仓库加一个脚本 <code>npm run check:contracts</code>，做四件事：</p>
+<div class="code">
+  <div class="ln">① openapi 每个 yaml 能被解析（不是合法 YAML 就停）</div>
+  <div class="ln">② 每个 path 的前缀在 routes.json 里存在（否则这条接口没有归属服务）</div>
+  <div class="ln">③ errors.json 的码集合 = server 与 cloud 代码里的 ErrorCode 枚举</div>
+  <div class="ln">④ 页面里出现的 <code>/api/v1/…</code> 路径 ∈ openapi（防"文档承诺了没实现的接口"）</div>
+</div>
+<p>
+  第 ④ 条最值钱：它把"页面写了、代码里没有"这类漂移变成一次脚本失败，而不是等某个端联调时才发现。 第 ③
+  条要用到其它仓库的源码，所以脚本跑在一台同时放着 12 个仓库的机器上（开发机就是），不依赖任何远端服务。
+</p>
+<div class="note">
+  这套东西可以后补：一期先把页面写准，<code>openapi/</code> 跟着长出来，等接口稳定了再打开 ④。但
+  <code>errors.json</code> 建议一开始就建——错误码是全平台最不该各写一份的东西。
+</div>
+
+<h2>评审清单：合并前问五句</h2>
+<ol>
+  <li>这次改动有没有碰到契约？碰到就先改 docs 与 <code>contracts/</code>。</li>
+  <li>新加的接口有没有在路由表里挂号，错误码有没有登记？</li>
+  <li>这条规则有测试钉住吗？没有的话，凭什么相信它以后不会坏？</li>
+  <li>日志里会不会带出 token、密码、文件字节？</li>
+  <li>回滚怎么办：能不能只回滚这一个仓库？</li>
+</ol>
+
+<h2>日常节奏</h2>
+<table class="wrap">
+  <tr>
+    <th>频率</th>
+    <th>做什么</th>
+    <th>耗时</th>
+  </tr>
+  <tr>
+    <td>每天收工前</td>
+    <td>主干可跑：能注册、能登录、能传一个文件。半成品留在分支上，不留未提交的本地改动</td>
+    <td>5 分钟</td>
+  </tr>
+  <tr>
+    <td>每周一次</td>
+    <td>全链路自检：注册 → 登录 → 切租户 → 传文件 → 问一次 AI → 文档站构建。哪一步断了先修断的那一步</td>
+    <td>15 分钟</td>
+  </tr>
+  <tr>
+    <td>每个阶段末</td>
+    <td>打 tag、更新 <code>CHANGELOG.md</code>（按 <b>修复 / 优化 / 新增</b> 三类，只记 <code>src</code> 的变更）</td>
+    <td>20 分钟</td>
+  </tr>
+</table>
+<p>
+  这三条的作用不是"流程完备"，而是把故障的发现时间从"下次用到时"提前到"当天"。一个人维护十二个仓库，
+  唯一的规模化手段就是让问题尽早自己冒出来。
+</p>
+
+<h2>这一页不写什么</h2>
+<ul>
+  <li
+    ><b>代码风格细则</b>：缩进、命名、目录已由 <code>.editorconfig</code> 与「仓库、目录与命名」定死，不在这里重复。</li
+  >
+  <li><b>发布步骤</b>：见「发布与上线」，顺序与回滚都以那一页为准。</li>
+  <li><b>分支模型</b>：不做 develop / release 多分支，一个人维护不需要 Git Flow。</li>
+</ul>

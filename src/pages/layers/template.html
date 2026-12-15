@@ -1,0 +1,207 @@
+<h1>分层与边界</h1>
+<p class="lede">拆成 12 个仓库之后，唯一还能约束全局的东西就是"谁能依赖谁"。这张表是硬约束，不是建议。</p>
+
+<h2>允许的依赖方向</h2>
+<figure class="figure">
+  <img src="./diagrams/layers.svg" alt="分层与边界：客户端、契约、server 与 cloud、基础设施" />
+  <figcaption>依赖边界：客户端只依赖契约；server 与 cloud 各管各的，只共享基础设施。</figcaption>
+</figure>
+
+<div class="note">
+  箭头只有一个方向：<b>谁在上面谁依赖下面</b>。反向依赖（server 调客户端、cloud 调
+  web）一律不允许——线上没有哪个客户端是常驻可达的。
+</div>
+
+<h2>逐项依赖</h2>
+<table>
+  <tr>
+    <th>仓库</th>
+    <th>它依赖谁</th>
+    <th>谁依赖它</th>
+    <th>它绝不能依赖</th>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-server" target="_blank" rel="noopener"
+        ><code>povgame-server</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>MySQL <code>povgame</code>、Redis</td>
+    <td>全部 6 个客户端、cloud（校验 token 用 JWKS）</td>
+    <td>任何客户端的源码、cloud 的库、agent 的模型</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-web" target="_blank" rel="noopener"
+        ><code>povgame-web</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>server、cloud（直传）</td>
+    <td>无</td>
+    <td>admin / desktop 的源码，server 的内部类</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-admin" target="_blank" rel="noopener"
+        ><code>povgame-admin</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>server</td>
+    <td>无</td>
+    <td>web 的组件、desktop 的样式</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-cloud" target="_blank" rel="noopener"
+        ><code>povgame-cloud</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>MySQL <code>povgame_cloud</code>、MinIO、server 的 JWKS</td>
+    <td>web / desktop / android / wx / alipay（上传下载）</td>
+    <td>server 的业务表、任何客户端</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-git" target="_blank" rel="noopener"
+        ><code>povgame-git</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Gitea REST、MySQL <code>povgame</code>（只读仓库映射）</td>
+    <td>web（代码平台页）</td>
+    <td>Gitea 的数据库（只走 REST）</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-agent" target="_blank" rel="noopener"
+        ><code>povgame-agent</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>Milvus、Redis、server 的 JWKS</td>
+    <td>web、tools</td>
+    <td>server 的业务表（要数据走接口）</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-tools" target="_blank" rel="noopener"
+        ><code>povgame-tools</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>cloud（取文件 / 回写结果）</td>
+    <td>web、agent</td>
+    <td>任何数据库（设计上无状态）</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-desktop" target="_blank" rel="noopener"
+        ><code>povgame-desktop</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>server、cloud（同步盘）</td>
+    <td>无</td>
+    <td>web 的源码（自带界面）</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-android" target="_blank" rel="noopener"
+        ><code>povgame-android</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>server（REST + WS）</td>
+    <td>无</td>
+    <td>web 的源码（原生 Compose）</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-wx" target="_blank" rel="noopener"
+        ><code>povgame-wx</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>server、cloud</td>
+    <td>无</td>
+    <td>alipay 的源码</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-alipay" target="_blank" rel="noopener"
+        ><code>povgame-alipay</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>server、cloud</td>
+    <td>无</td>
+    <td>wx 的源码</td>
+  </tr>
+  <tr>
+    <td
+      ><a class="repo" href="https://github.com/povgame/povgame-docs" target="_blank" rel="noopener"
+        ><code>povgame-docs</code><span class="repo-ext">↗</span></a
+      ></td
+    >
+    <td>无（纯静态）</td>
+    <td>人</td>
+    <td>任何业务仓库的运行时</td>
+  </tr>
+</table>
+
+<h2>五条禁令</h2>
+<ol>
+  <li>
+    <b>不跨仓库引用源码。</b> 没有 workspace、没有 monorepo、没有
+    <code>../povgame-web/src</code>。要复用就把那几十行抄过来，重复是可接受的代价。
+  </li>
+  <li>
+    <b>不共享库表。</b> 三个库同实例只是运维便利（一个备份、一个连接串），任何服务不许读别人的表；跨服务要数据走接口。
+  </li>
+  <li><b>客户端之间不互相调用。</b> desktop 不"顺手"调 web 的接口取数，各自调 server。</li>
+  <li><b>不在客户端算业务。</b> 积分、胜负、配额、权限判定只有 server / cloud 说话算数，客户端只显示。</li>
+  <li>
+    <b>不为某一端开后门接口。</b> 六端调同一套 <code>/api/v1</code>；唯一例外是小程序登录的 code 换 token（同一路径，用
+    <code>platform</code> 区分）。
+  </li>
+</ol>
+
+<h2>端口与共享资源</h2>
+<table>
+  <tr>
+    <th>资源</th>
+    <th>占用</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td>8080</td>
+    <td>server</td>
+    <td>HTTP + <code>/ws/game</code></td>
+  </tr>
+  <tr>
+    <td>8081 / 8082 / 8083 / 8084</td>
+    <td>cloud / git / agent / tools</td>
+    <td>固定端口，客户端按此配置</td>
+  </tr>
+  <tr>
+    <td>5173 / 5174 / 5175</td>
+    <td>web / admin / docs</td>
+    <td>dev server；web 的生产产物走 80</td>
+  </tr>
+  <tr>
+    <td>3306 / 6379 / 9000·9001 / 3000</td>
+    <td>MySQL / Redis / MinIO / Gitea</td>
+    <td>Gitea 只监听 <code>127.0.0.1</code></td>
+  </tr>
+  <tr>
+    <td>库 <code>povgame</code></td>
+    <td>server（Flyway 管理）</td>
+    <td>git 服务只读其中的仓库映射表</td>
+  </tr>
+  <tr>
+    <td>库 <code>povgame_cloud</code></td>
+    <td>cloud</td>
+    <td>文件元数据与配额</td>
+  </tr>
+  <tr>
+    <td>库 <code>povgame_agent</code></td>
+    <td>agent</td>
+    <td>知识库元数据（向量在 Milvus）</td>
+  </tr>
+</table>
+<div class="note">
+  端口冲突只改"客户端连谁"那一侧。服务端端口是契约的一部分，六个客户端都写着它，改一次要改六处——宁可改本机其它软件。
+</div>

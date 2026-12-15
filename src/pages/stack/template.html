@@ -1,0 +1,285 @@
+<h1>技术栈与版本</h1>
+<p class="lede">
+  版本一次定死，避免"版本地狱"：一乱就是三天的排查。下表是唯一权威，改版本要连带改这一页和六个客户端的兼容验证。
+</p>
+
+<h2>版本锁定</h2>
+<table>
+  <tr>
+    <th>层</th>
+    <th>组件</th>
+    <th>版本</th>
+    <th>为什么是这个</th>
+  </tr>
+  <tr>
+    <td rowspan="7">Java</td>
+    <td>JDK</td>
+    <td>21 LTS</td>
+    <td>Spring Boot 3.x 的基线，长期支持</td>
+  </tr>
+  <tr>
+    <td>Spring Boot</td>
+    <td>3.5.x</td>
+    <td>现有工程已用 3.5.0，不追 4.x</td>
+  </tr>
+  <tr>
+    <td>MyBatis-Plus</td>
+    <td>3.5.12</td>
+    <td>SQL 可控、样板代码少；不做 JPA 全家桶</td>
+  </tr>
+  <tr>
+    <td>Maven</td>
+    <td>3.9.x</td>
+    <td>—</td>
+  </tr>
+  <tr>
+    <td>MySQL</td>
+    <td>9.7.1（开发）= 9.x（生产）</td>
+    <td>开发与生产同大版本，不做 8.0 对齐；生产 ECS 自建（RDS 托管多只到 8.0）</td>
+  </tr>
+  <tr>
+    <td>Flyway</td>
+    <td>11.x</td>
+    <td>10.x 不支持 MySQL 9.x，直接上 11</td>
+  </tr>
+  <tr>
+    <td>springdoc-openapi</td>
+    <td>2.6.x</td>
+    <td>接口文档自动生成，不手写</td>
+  </tr>
+  <tr>
+    <td rowspan="3">Go</td>
+    <td>Go</td>
+    <td>1.24.x</td>
+    <td>—</td>
+  </tr>
+  <tr>
+    <td>Gin</td>
+    <td>1.10.x</td>
+    <td>路由与中间件够用，生态稳</td>
+  </tr>
+  <tr>
+    <td>MinIO</td>
+    <td><code>minio/minio:latest</code></td>
+    <td>接口兼容 OSS，换配置即可上云</td>
+  </tr>
+  <tr>
+    <td rowspan="6">Python</td>
+    <td>Python</td>
+    <td>3.12</td>
+    <td>3.13/3.14 部分 AI 库还没 wheel；一律 <code>python3.12 -m venv .venv</code></td>
+  </tr>
+  <tr>
+    <td>FastAPI</td>
+    <td>0.115.x</td>
+    <td>自带 OpenAPI，和 Java 侧文档能合成一份</td>
+  </tr>
+  <tr>
+    <td>LangChain / LangGraph</td>
+    <td>0.3.x</td>
+    <td>官方迭代快，锁系列不锁小版本</td>
+  </tr>
+  <tr>
+    <td>Milvus</td>
+    <td>2.4.x</td>
+    <td>知识库的向量检索</td>
+  </tr>
+  <tr>
+    <td>PyTorch / torchvision</td>
+    <td>2.x（CPU 版即可，macOS 用 MPS）</td>
+    <td>只做推理与自训练小模型，放 tools；不微调、不本地部署 LLM</td>
+  </tr>
+  <tr>
+    <td>LLM</td>
+    <td>第三方在线 API（OpenAI 兼容）</td>
+    <td>不锁版本、锁接口形状；换厂商只改基址、模型名、密钥</td>
+  </tr>
+  <tr>
+    <td rowspan="4">前端</td>
+    <td>Node.js</td>
+    <td>22 LTS</td>
+    <td>—</td>
+  </tr>
+  <tr>
+    <td>React / Vite / TS</td>
+    <td>19 / 8 / 以 <code>povgame-web/package.json</code> 为准</td>
+    <td>版本只写一处，文档不写第二套</td>
+  </tr>
+  <tr>
+    <td>Vue</td>
+    <td>3.5.x</td>
+    <td>admin 用，Vite 与 React 侧同版本</td>
+  </tr>
+  <tr>
+    <td>TensorFlow.js</td>
+    <td>4.x</td>
+    <td>端侧推理：WebGL 优先、WASM 兜底；只做增强，不做计费与审核</td>
+  </tr>
+  <tr>
+    <td rowspan="3">桌面</td>
+    <td>Tauri</td>
+    <td>2.x</td>
+    <td>2.0 起用系统 WebView；1.x 不碰</td>
+  </tr>
+  <tr>
+    <td>Rust</td>
+    <td>stable</td>
+    <td>只写外壳；targets：<code>x86_64-apple-darwin</code> + <code>x86_64-pc-windows-msvc</code></td>
+  </tr>
+  <tr>
+    <td>bundler</td>
+    <td>随 Tauri</td>
+    <td>Win 出 msi/nsis，mac 出 dmg/app；<b>不能交叉打包</b></td>
+  </tr>
+  <tr>
+    <td rowspan="2">文档站</td>
+    <td>Zipaper / Webpack</td>
+    <td>按 npm 最新稳定 / 5.x</td>
+    <td>SPA + 自定主题，静态生成器改主题比自己写更费劲</td>
+  </tr>
+  <tr>
+    <td>xhtml-to-json / @oipage/shader</td>
+    <td>配套</td>
+    <td>构建期模板转 JSON；代码着色体积小</td>
+  </tr>
+</table>
+
+<h2>为什么三种语言</h2>
+<table>
+  <tr>
+    <th>语言</th>
+    <th>擅长</th>
+    <th>承接的活</th>
+    <th>不擅长（所以不交给它）</th>
+  </tr>
+  <tr>
+    <td>Java</td>
+    <td>业务规则、事务、生态成熟</td>
+    <td>身份、目录、对局判定、WS 网关</td>
+    <td>高并发文件流（内存开销大）</td>
+  </tr>
+  <tr>
+    <td>Go</td>
+    <td>并发、IO、二进制部署</td>
+    <td>上传下载、预签名、Gitea 网关</td>
+    <td>复杂事务与富业务模型</td>
+  </tr>
+  <tr>
+    <td>Python</td>
+    <td>AI 生态、图像处理</td>
+    <td>AI 网关、知识库、图片/文档算力</td>
+    <td>长驻高并发主业务</td>
+  </tr>
+</table>
+<p>代价是维护三套环境。这是明的账：多语言换来的是"每块活都在它最合适的工具里"，而不是"为了多样而多样"。</p>
+
+<h2>明确不用（会被反复问）</h2>
+<table>
+  <tr>
+    <th>不用的东西</th>
+    <th>理由</th>
+    <th>替代做法</th>
+  </tr>
+  <tr>
+    <td>Lombok</td>
+    <td>编译期魔法，IDE 与同事环境不一致就报错</td>
+    <td>显式写 getter/setter，或用 record / 构造器</td>
+  </tr>
+  <tr>
+    <td>任何 UI 组件库（Element Plus / AntD / MUI）</td>
+    <td>要看得懂、可控；组件库一升级就是一次返工</td>
+    <td>每个项目 <code>src/ui/</code> 手写 6 个基础组件</td>
+  </tr>
+  <tr>
+    <td>微服务 / 注册中心 / Kafka</td>
+    <td>单人开发，分布式事务与编排成本远大于收益</td>
+    <td>模块化单体 + 4 个独立进程；异步用 <code>@Async</code> 或表轮询</td>
+  </tr>
+  <tr>
+    <td>Electron</td>
+    <td>安装包大一个数量级、内存高</td>
+    <td>Tauri 2（系统 WebView）</td>
+  </tr>
+  <tr>
+    <td>UniApp 一套代码两端小程序</td>
+    <td>两端要提供的东西本来就不同，最后变成到处 <code>if (platform)</code></td>
+    <td>两个原生项目，各写各的</td>
+  </tr>
+  <tr>
+    <td>WebView 壳 + JS Bridge</td>
+    <td>断网白屏、碰不到本地文件、桥接层是永久负债</td>
+    <td>桌面与安卓都是"自带界面 + 直连接口"</td>
+  </tr>
+  <tr>
+    <td>VitePress / MkDocs</td>
+    <td>要 SPA + 亮/暗/跟随系统 + 自己的视觉</td>
+    <td>Zipaper + Webpack 5</td>
+  </tr>
+  <tr>
+    <td>JPA 全套 / 纯 JDBC</td>
+    <td>前者看不见 SQL，后者样板太多</td>
+    <td>MyBatis-Plus</td>
+  </tr>
+</table>
+
+<h2>已定的取舍（D1–D12 摘要）</h2>
+<table>
+  <tr>
+    <th>编号</th>
+    <th>决定</th>
+    <th>技术影响</th>
+  </tr>
+  <tr>
+    <td>D1</td>
+    <td>一个目录一个仓库，12 个仓库各自独立</td>
+    <td>跨仓库改动要提交两次，所以契约必须先定；单仓库 clone 必须能独立装跑</td>
+  </tr>
+  <tr>
+    <td>D2</td>
+    <td>不引入 UI 组件库</td>
+    <td>六套界面全部手写；组件都放各项目 <code>src/ui/</code></td>
+  </tr>
+  <tr>
+    <td>D4</td>
+    <td>开发与生产统一 MySQL 9.x</td>
+    <td>DDL 显式写 collation，不依赖服务器默认</td>
+  </tr>
+  <tr>
+    <td>D6</td>
+    <td>后端模块化单体</td>
+    <td>按业务分包，不按技术分层；包内 controller/service/mapper</td>
+  </tr>
+  <tr>
+    <td>D7</td>
+    <td>简单优先</td>
+    <td>不用复杂设计模式、不用响应式编程；看得懂 &gt; 写得酷</td>
+  </tr>
+  <tr>
+    <td>D9</td>
+    <td>文档站 Zipaper</td>
+    <td>模板构建期转 JSON；契约副本放 <code>contracts/api/</code></td>
+  </tr>
+  <tr>
+    <td>D10</td>
+    <td>桌面端 Tauri 2 自带界面</td>
+    <td>Rust 只做窗口/托盘/目录监听；前端独立一套 React</td>
+  </tr>
+  <tr>
+    <td>D11</td>
+    <td>手写为主，AI 辅助</td>
+    <td>脚手架只给"能启动的最小入口"，页面与组件不预生成</td>
+  </tr>
+  <tr>
+    <td>D12</td>
+    <td>安卓原生 Compose</td>
+    <td>不套 WebView、没有 Bridge；推送/扫码/分享原生实现</td>
+  </tr>
+</table>
+
+<h2>版本的改法</h2>
+<ol>
+  <li>先改这一页的表格，再改代码——顺序反了，文档就永远是错的。</li>
+  <li>一次只升一个组件，升完跑通"登录 + 建房 + 传文件"三条主链路再动下一个。</li>
+  <li>客户端依赖（如 Tauri、React）升级后，六个端都要重新打包验证；不能只看 dev server 好不好使。</li>
+  <li>数据库大版本升级属于运维动作，要先在 <code>compat</code> 容器里演练迁移脚本。</li>
+</ol>

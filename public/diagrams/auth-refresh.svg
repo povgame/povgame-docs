@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 512" width="1120" height="512" role="img" aria-label="并发 5 个 20002 后的刷新闸门">
+  <title>并发 5 个 20002 后的刷新闸门</title>
+  <style>
+    text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif; }
+    .bg { fill:#ffffff; }
+    .box { fill:#f6f7f9; stroke:#dcdfe4; stroke-width:1; }
+    .box-hi { fill:#ffffff; stroke:#c3c9d2; stroke-width:1; }
+    .chip { fill:#ffffff; stroke:#dcdfe4; stroke-width:1; }
+    .t { fill:#1f2328; font-size:18px; font-weight:600; }
+    .t-sm { fill:#1f2328; font-size:15.5px; font-weight:600; }
+    .s { fill:#5b6270; font-size:14.5px; }
+    .s-xs { fill:#828a96; font-size:13px; }
+    .mono { font-family:'SF Mono', Menlo, Consolas, monospace; fill:#5b6270; font-size:13.5px; }
+    .arr { stroke:#9aa1ab; stroke-width:1.4; fill:none; }
+    .arr-hi { stroke:#5b6270; stroke-width:1.6; fill:none; }
+    .lbl { fill:#68707d; font-size:13.5px; }
+    .tag { fill:#fff; stroke:#dcdfe4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="1120" height="512"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa1ab"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6270"/>
+    </marker>
+  </defs>
+<rect class="chip" x="30" y="34" width="200" height="42" rx="8"/><text class="t-sm" x="48" y="60.0" text-anchor="start">请求 1</text><text class="s-xs" x="196" y="61" text-anchor="end">20002</text><path class="arr" d="M230,55 L262,55"/><rect class="chip" x="30" y="86" width="200" height="42" rx="8"/><text class="t-sm" x="48" y="112.0" text-anchor="start">请求 2</text><text class="s-xs" x="196" y="113" text-anchor="end">20002</text><path class="arr" d="M230,107 L262,107"/><rect class="chip" x="30" y="138" width="200" height="42" rx="8"/><text class="t-sm" x="48" y="164.0" text-anchor="start">请求 3</text><text class="s-xs" x="196" y="165" text-anchor="end">20002</text><path class="arr" d="M230,159 L262,159"/><rect class="chip" x="30" y="190" width="200" height="42" rx="8"/><text class="t-sm" x="48" y="216.0" text-anchor="start">请求 4</text><text class="s-xs" x="196" y="217" text-anchor="end">20002</text><path class="arr" d="M230,211 L262,211"/><rect class="chip" x="30" y="242" width="200" height="42" rx="8"/><text class="t-sm" x="48" y="268.0" text-anchor="start">请求 5</text><text class="s-xs" x="196" y="269" text-anchor="end">20002</text><path class="arr" d="M230,263 L262,263"/><path class="arr" d="M262,55 L262,263"/><path class="arr" d="M262,196 L290,196" marker-end="url(#a)"/><rect class="box-hi" x="290" y="152" width="300" height="92" rx="10"/><text class="t-sm" x="308" y="179">请求层：刷新闸门</text><text class="s" x="308" y="204">同一个 20002 只登记一个 Promise</text><text class="s" x="308" y="226">后来者 await 它，不各自去刷</text><path class="arr" d="M590,196 L650,160" marker-end="url(#a)"/><text class="lbl" x="646" y="146" text-anchor="end">只发一次</text><rect class="box-hi" x="650" y="122" width="340" height="80" rx="10"/><text class="t-sm" x="668" y="149">POST /auth/refresh</text><text class="s" x="668" y="174">服务端只存哈希、可吊销</text><path class="arr" d="M820,202 L820,238" marker-end="url(#a)"/><text class="lbl" x="832" y="226" text-anchor="start">200 →</text><rect class="box" x="650" y="238" width="340" height="88" rx="10"/><text class="t-sm" x="668" y="265">成功：写回 access + refresh</text><text class="s" x="668" y="290">5 个请求按原样重放，用户无感</text><path class="arr" d="M650,162 L618,162 L618,402 L650,402" marker-end="url(#a)"/><text class="lbl" x="610" y="290" text-anchor="end">401 →</text><rect class="box" x="650" y="358" width="340" height="88" rx="10"/><text class="t-sm" x="668" y="385">失败：清 token → 跳登录页</text><text class="s" x="668" y="410">其余请求直接 reject</text><text class="s" x="24" y="486" text-anchor="start">为什么不是各刷各的：refresh 一次性有效，并发刷会互相吊销，5 个请求变 1 次成功 + 4 次失败。</text></svg>

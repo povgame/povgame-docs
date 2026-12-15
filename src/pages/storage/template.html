@@ -1,0 +1,335 @@
+<h1>文件与存储</h1>
+<p class="lede">文件不进业务库、不进服务内存，也不让服务器转发字节。客户端直传对象存储，服务器只发签名和记账。</p>
+
+<h2>三种存储各管什么</h2>
+<table>
+  <tr>
+    <th>存储</th>
+    <th>存什么</th>
+    <th>不存什么</th>
+    <th>为什么</th>
+  </tr>
+  <tr>
+    <td>MySQL <code>povgame_cloud</code></td>
+    <td>文件元数据、目录树、配额、分享、版本号</td>
+    <td>文件字节</td>
+    <td>要事务、要查询、要唯一键</td>
+  </tr>
+  <tr>
+    <td>MinIO / OSS</td>
+    <td>原始字节</td>
+    <td>业务关系</td>
+    <td>S3 兼容，换 OSS 只改配置</td>
+  </tr>
+  <tr>
+    <td>Redis</td>
+    <td>秒传的 hash→key 映射、上传会话、配额计数器</td>
+    <td>文件本体</td>
+    <td>有过期语义、读多写多</td>
+  </tr>
+</table>
+<div class="note">
+  红线：<b>字节永远不经过业务服务</b>。一旦服务器做中转，内存、带宽、超时全成瓶颈，且同一份文件被搬两遍。
+</div>
+
+<h2>上传的三种路径</h2>
+<table>
+  <tr>
+    <th>大小</th>
+    <th>路径</th>
+    <th>流程</th>
+  </tr>
+  <tr>
+    <td>≤ 10 MB</td>
+    <td>小文件直传</td>
+    <td><code>POST /files</code> multipart → cloud 落 MinIO（内部转发，小文件可接受）→ 写元数据</td>
+  </tr>
+  <tr>
+    <td>&gt; 10 MB</td>
+    <td>分片直传</td>
+    <td>
+      <code>POST /files/chunks/init</code> 拿 <code>uploadId</code> + 每个分片的预签名 URL → 客户端并发 PUT →
+      <code>/complete</code> 合并并校验
+    </td>
+  </tr>
+  <tr>
+    <td>已存在</td>
+    <td>秒传</td>
+    <td>客户端先算 sha256 → <code>POST /files/check</code>，命中直接建元数据（0 字节传输）</td>
+  </tr>
+</table>
+<p>
+  分片的 <code>uploadId</code> 与已上传分片清单存 Redis，过期 24h 自动清；<code>complete</code> 时按
+  <code>partNumber</code> 拼装并核对总大小与 hash。
+</p>
+
+<h2>下载：302 而不是转发</h2>
+<figure class="figure">
+  <img src="./diagrams/storage.svg" alt="下载链路：客户端请求 cloud，cloud 回 302 预签名地址，客户端直取对象存储" />
+  <figcaption>下载链路：cloud 只签 URL 不搬字节，所以大文件不占它的带宽。</figcaption>
+</figure>
+
+<h2>目录、版本与配额</h2>
+<table>
+  <tr>
+    <th>能力</th>
+    <th>实现要点</th>
+  </tr>
+  <tr>
+    <td>目录树</td>
+    <td>
+      <code>parent_id</code> 自引用；<code>path</code> 冗余存全路径便于前缀查询；移动 = 改
+      <code>parent_id</code> +批量改 <code>path</code>
+    </td>
+  </tr>
+  <tr>
+    <td>版本</td>
+    <td>
+      覆盖上传 → <code>t_file.version</code> 自增，同时往 <code>t_file_version</code> 写一行（旧对象 key、大小、hash
+      按版本快照存）；当前版本只在 <code>t_file</code> 上，不在版本表里重复；保留最近 5 个，超出的删对象再删行
+    </td>
+  </tr>
+  <tr>
+    <td>配额</td>
+    <td>
+      <code>tenant</code> 级总配额 + <code>user</code> 级上限；写前先 <code>INCR</code> 预占，失败回滚，避免并发超额
+    </td>
+  </tr>
+  <tr>
+    <td>秒传索引</td>
+    <td>Redis <code>hash:&lt;sha256&gt; → objectKey</code>，与对象存储生命周期解耦（同一对象可被多租户引用计数）</td>
+  </tr>
+</table>
+
+<h2>对象 key 的布局</h2>
+<div class="code">
+  <div class="ln">tenant/{tenantId}/user/{userId}/{yyyy}/{MM}/{uuid}.{ext}</div>
+  <div class="ln">tenant/{tenantId}/share/{fileId}/{version}.{ext}</div>
+  <div class="ln">tmp/{uploadId}/{partNumber}</div>
+</div>
+<p>
+  为什么不用原始文件名：同名冲突、中文与特殊字符、路径穿越（<code>../</code>）全是坑。原始名只存元数据，做展示与下载时的文件名。
+</p>
+
+<h2>接口清单</h2>
+<p>
+  以下都是 <code>povgame-cloud</code>（8081）的完整路径，前缀 <code>/api/v1</code>；本站别处出现的
+  <code>POST /files</code> 是同一条接口的简写。
+</p>
+<table>
+  <tr>
+    <th>方法 路径</th>
+    <th>做什么</th>
+    <th>谁写库</th>
+    <th>状态</th>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/files/check</code></td>
+    <td>秒传探测：给 sha256 与大小，问有没有</td>
+    <td>cloud（命中才写元数据）</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/files</code></td>
+    <td>≤10MB 小文件直传（multipart）</td>
+    <td>cloud</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/files/chunks/init</code></td>
+    <td>&gt;10MB 初始化分片，返回 uploadId 与每片预签名地址</td>
+    <td>cloud + Redis 会话</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/files/chunks/{uploadId}/complete</code></td>
+    <td>合并分片、核对大小与 hash、写元数据</td>
+    <td>cloud</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>DELETE /api/v1/files/chunks/{uploadId}</code></td>
+    <td>放弃上传，清 Redis 会话与临时对象</td>
+    <td>cloud</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/files</code></td>
+    <td>列目录（<code>parentId</code> + 分页）</td>
+    <td>—</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/files/folders</code></td>
+    <td>建目录</td>
+    <td>cloud</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>PUT /api/v1/files/{fileId}</code></td>
+    <td>改名 / 移动（改 <code>parentId</code>）</td>
+    <td>cloud</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/files/{fileId}/url</code></td>
+    <td>取下载地址，<b>返回 302</b> 到预签名 URL</td>
+    <td>—</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/files/{fileId}/versions</code></td>
+    <td>版本列表（旧的在前）</td>
+    <td>—</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>DELETE /api/v1/files/{fileId}</code></td>
+    <td>删除（软删元数据，对象按引用计数清理）</td>
+    <td>cloud</td>
+    <td>稳定</td>
+  </tr>
+</table>
+
+<h2>秒传探测</h2>
+<p
+  ><code>POST /api/v1/files/check</code>，<code
+    >{ "sha256": "9f3c…", "size": 1843200, "fileName": "报表.xlsx" }</code
+  ></p
+>
+<div class="code">
+  <div class="ln">{</div>
+  <div class="ln" style="padding-left: 2ch">"code": 0,</div>
+  <div class="ln" style="padding-left: 2ch">"message": "ok",</div>
+  <div class="ln" style="padding-left: 2ch">"data": { "exists": true, "fileId": "900731000000000231" },</div>
+  <div class="ln" style="padding-left: 2ch">"traceId": "c8e014a7b3f9"</div>
+  <div class="ln">}</div>
+</div>
+<p>
+  <code>exists=true</code> 时客户端<b>不再传字节</b>，直接拿 <code>fileId</code> 当自己的文件用；
+  配额照扣。没命中就带着同一个 sha256 去传，传完 cloud 再校验一次 hash——不校验等于让人随便报 hash 骗秒传。
+</p>
+
+<h2>分片上传</h2>
+<div class="code">
+  <div class="ln">POST /api/v1/files/chunks/init</div>
+  <div class="ln"
+    >{ "fileName": "备份.zip", "size": 73400320, "sha256": "1b7e…", "partSize": 8388608, "parentId": "0" }</div
+  >
+  <div class="ln"></div>
+  <div class="ln">{ "code": 0, "data": {</div>
+  <div class="ln" style="padding-left: 2ch">"uploadId": "up-5c1f9a",</div>
+  <div class="ln" style="padding-left: 2ch">"partSize": 8388608,</div>
+  <div class="ln" style="padding-left: 2ch">"parts": [</div>
+  <div class="ln" style="padding-left: 4ch"
+    >{ "partNumber": 1, "url": "https://minio…/tmp/up-5c1f9a/1?X-Amz-Signature=…" },</div
+  >
+  <div class="ln" style="padding-left: 4ch"
+    >{ "partNumber": 2, "url": "https://minio…/tmp/up-5c1f9a/2?X-Amz-Signature=…" }</div
+  >
+  <div class="ln" style="padding-left: 2ch">]</div>
+  <div class="ln">} }</div>
+  <div class="ln"></div>
+  <div class="ln">POST /api/v1/files/chunks/up-5c1f9a/complete { "parts": [1, 2, 3] }</div>
+  <div class="ln">→ { "code": 0, "data": { "fileId": "900731000000000232", "size": 73400320, "version": 1 } }</div>
+</div>
+<p>
+  预签名地址有效期 15 分钟，够传一片；<code>init</code> 时就把所有分片的地址一次签好，避免传一半地址过期。 会话在 Redis
+  里存 24 小时，重开客户端能续传——<code>init</code> 时若带同一个 <code>sha256</code>，命中已有会话就直接返回原
+  <code>uploadId</code> 和已传分片清单。
+</p>
+
+<h2>下载</h2>
+<div class="code">
+  <div class="ln">GET /api/v1/files/900731000000000232/url?disposition=attachment</div>
+  <div class="ln"
+    >← 302 Location: https://minio…/tenant/…/232.zip?X-Amz-Signature=…&amp;response-content-disposition=…</div
+  >
+</div>
+<p>
+  <code>disposition=inline</code> 用于预览（PDF、图片），默认 <code>attachment</code> 触发下载。 签名 URL 有效期 5
+  分钟：够慢网开始下载，又不至于被转发出去长期可用。校验归属在 302 之前完成， 校验不过直接
+  <code>30007</code>，不会泄露对象是否存在。
+</p>
+
+<h2>错误码（本页用到的）</h2>
+<table>
+  <tr>
+    <th>码</th>
+    <th>含义</th>
+    <th>客户端该做什么</th>
+  </tr>
+  <tr>
+    <td><code>30001</code></td>
+    <td>类型不支持</td>
+    <td>就地提示，按白名单过滤</td>
+  </tr>
+  <tr>
+    <td><code>30002</code></td>
+    <td>分片缺失</td>
+    <td>按返回的缺失清单补传</td>
+  </tr>
+  <tr>
+    <td><code>30003</code></td>
+    <td>配额不足</td>
+    <td>提示清理或升级，不重试</td>
+  </tr>
+  <tr>
+    <td><code>30004</code></td>
+    <td>文件过大</td>
+    <td>提示上限（单文件 2GB）</td>
+  </tr>
+  <tr>
+    <td><code>30005</code></td>
+    <td>上传会话不存在或已过期</td>
+    <td>重新 <code>init</code>，从头传</td>
+  </tr>
+  <tr>
+    <td><code>30006</code></td>
+    <td>文件或目录不存在</td>
+    <td>刷新列表</td>
+  </tr>
+  <tr>
+    <td><code>30007</code></td>
+    <td>不在此租户内，或无权访问该文件</td>
+    <td>回上一级</td>
+  </tr>
+</table>
+
+<h2>安全红线</h2>
+<table>
+  <tr>
+    <th>红线</th>
+    <th>做法</th>
+  </tr>
+  <tr>
+    <td>类型</td>
+    <td>按扩展名 + 魔数双校验白名单；可执行文件、脚本一律拒</td>
+  </tr>
+  <tr>
+    <td>大小</td>
+    <td>单文件上限 + 租户配额双限，超限返回 30004</td>
+  </tr>
+  <tr>
+    <td>租户隔离</td>
+    <td>所有查询强制带 <code>tenant_id</code>；跨租户按 fileId 猜 URL 一律拒绝</td>
+  </tr>
+  <tr>
+    <td>预签名</td>
+    <td>绑定方法与 key、不签整个桶；上传地址 15 分钟、下载地址 5 分钟</td>
+  </tr>
+  <tr>
+    <td>路径</td>
+    <td>不接受客户端提供 objectKey；key 只由服务端生成</td>
+  </tr>
+  <tr>
+    <td>分享</td>
+    <td>独立 share 表 + 口令/有效期；撤销即失效，不依赖"删文件"</td>
+  </tr>
+</table>
+
+<h2>为什么这块用 Go</h2>
+<p>
+  上传下载是 IO 密集型、并发连接多、需要流式处理大文件；Go 的 goroutine +
+  <code>io.Copy</code> 天然合适，二进制部署也省内存。这是唯一一处刻意偏离 Java 的地方。
+</p>

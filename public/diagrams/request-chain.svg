@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 766" width="1120" height="766" role="img" aria-label="一次请求的链路：8 个阶段">
+  <title>一次请求的链路：8 个阶段</title>
+  <style>
+    text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif; }
+    .bg { fill:#ffffff; }
+    .box { fill:#f6f7f9; stroke:#dcdfe4; stroke-width:1; }
+    .box-hi { fill:#ffffff; stroke:#c3c9d2; stroke-width:1; }
+    .chip { fill:#ffffff; stroke:#dcdfe4; stroke-width:1; }
+    .t { fill:#1f2328; font-size:18px; font-weight:600; }
+    .t-sm { fill:#1f2328; font-size:15.5px; font-weight:600; }
+    .s { fill:#5b6270; font-size:14.5px; }
+    .s-xs { fill:#828a96; font-size:13px; }
+    .mono { font-family:'SF Mono', Menlo, Consolas, monospace; fill:#5b6270; font-size:13.5px; }
+    .arr { stroke:#9aa1ab; stroke-width:1.4; fill:none; }
+    .arr-hi { stroke:#5b6270; stroke-width:1.6; fill:none; }
+    .lbl { fill:#68707d; font-size:13.5px; }
+    .tag { fill:#fff; stroke:#dcdfe4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="1120" height="766"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa1ab"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6270"/>
+    </marker>
+  </defs>
+<rect class="box-hi" x="30" y="26" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="52" text-anchor="start">① 客户端</text><text class="s" x="48" y="76" text-anchor="start">POST /api/v1/rooms</text><text class="s-xs" x="776" y="52" text-anchor="start">四个头：Authorization、X-Tenant-Id、</text><text class="s-xs" x="776" y="71" text-anchor="start">X-Client-Platform、X-Request-Id</text><path class="arr" d="M390,92 L390,112" marker-end="url(#a)"/><rect class="box" x="30" y="114" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="140" text-anchor="start">② 入口</text><text class="s" x="48" y="164" text-anchor="start">nginx（生产）/ Vite 代理（开发）</text><text class="s-xs" x="776" y="140" text-anchor="start">/api/* → 127.0.0.1:8080</text><text class="s-xs" x="776" y="159" text-anchor="start">不动请求体，不加业务逻辑</text><path class="arr" d="M390,180 L390,200" marker-end="url(#a)"/><rect class="box-hi" x="30" y="202" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="228" text-anchor="start">③ 过滤器 Filter</text><text class="s" x="48" y="252" text-anchor="start">RS256 验签，公钥来自 JWKS</text><text class="s-xs" x="776" y="228" text-anchor="start">得到 userId / tenantId / platform</text><text class="s-xs" x="776" y="247" text-anchor="start">traceId 写进 MDC；验签失败 → 401</text><path class="arr" d="M390,268 L390,288" marker-end="url(#a)"/><rect class="box" x="30" y="290" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="316" text-anchor="start">④ 拦截器 Interceptor</text><text class="s" x="48" y="340" text-anchor="start">@RequireProduct + 租户校验</text><text class="s-xs" x="776" y="316" text-anchor="start">未开通 → 20006；越权 → 20005</text><text class="s-xs" x="776" y="335" text-anchor="start">确认 X-Tenant-Id 是该用户所属租户</text><path class="arr" d="M390,356 L390,376" marker-end="url(#a)"/><rect class="box-hi" x="30" y="378" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="404" text-anchor="start">⑤ Controller</text><text class="s" x="48" y="428" text-anchor="start">接参 · 校验 · 调 Service</text><text class="s-xs" x="776" y="404" text-anchor="start">只做协议层的事，返回 R&lt;T&gt;</text><text class="s-xs" x="776" y="423" text-anchor="start">业务分支不写在这里</text><path class="arr" d="M390,444 L390,464" marker-end="url(#a)"/><rect class="box" x="30" y="466" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="492" text-anchor="start">⑥ Service</text><text class="s" x="48" y="516" text-anchor="start">业务规则 + @Transactional</text><text class="s-xs" x="776" y="492" text-anchor="start">写 MySQL，必要时写 Redis</text><text class="s-xs" x="776" y="511" text-anchor="start">事务边界就在这一层</text><path class="arr" d="M390,532 L390,552" marker-end="url(#a)"/><rect class="box-hi" x="30" y="554" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="580" text-anchor="start">⑦ Mapper</text><text class="s" x="48" y="604" text-anchor="start">单表 / 简单联表存取</text><text class="s-xs" x="776" y="580" text-anchor="start">SQL 只出现在这里</text><text class="s-xs" x="776" y="599" text-anchor="start">复杂查询写 XML，不散在 Service</text><path class="arr" d="M390,620 L390,640" marker-end="url(#a)"/><rect class="box" x="30" y="642" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="668" text-anchor="start">⑧ 统一响应</text><text class="s" x="48" y="692" text-anchor="start">{ code, message, data, traceId }</text><text class="s-xs" x="776" y="668" text-anchor="start">HTTP 状态码只表达传输层</text><text class="s-xs" x="776" y="687" text-anchor="start">业务结果一律看 code</text><text class="s" x="24" y="740" text-anchor="start">每层只做自己那一列的事：越靠上越薄，越靠下越少决策。加需求时先问「这一层该不该知道这件事」。</text></svg>

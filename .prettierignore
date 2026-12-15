@@ -1,0 +1,7 @@
+node_modules
+dist
+public/diagrams
+package-lock.json
+src/data/search-index.json
+
+*.md

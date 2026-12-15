@@ -1,0 +1,146 @@
+<h1>发布与上线</h1>
+<p class="lede">
+  12
+  个仓库不可能同时上线。顺序错了，会出现"前端调用了不存在的接口"这种最难受的故障。核心策略只有一句：<b>接口只增不删，先上后端再上前端</b>。
+</p>
+
+<h2>本地联调的三步顺序</h2>
+<figure class="figure">
+  <img src="./diagrams/release.svg" alt="上线顺序：中间件、后端、前端，之间有三道验收闸" />
+  <figcaption>上线顺序与三道闸：闸不过就停在这一层，回滚只是停掉刚起的那层。</figcaption>
+</figure>
+<p>顺序颠倒时最常见的现象是"登录页一直转圈"——不是前端坏了，是后端没起。</p>
+
+<h2>上线顺序</h2>
+<table>
+  <tr>
+    <th>步</th>
+    <th>动作</th>
+    <th>怎么确认成功</th>
+  </tr>
+  <tr>
+    <td>1</td>
+    <td>数据库迁移（Flyway 随 server 启动自动跑，或单独执行）</td>
+    <td>迁移成功、旧接口仍可用</td>
+  </tr>
+  <tr>
+    <td>2</td>
+    <td>server 发布（新包替换、滚动重启）</td>
+    <td>健康检查 UP、老客户端仍能登录</td>
+  </tr>
+  <tr>
+    <td>3</td>
+    <td>cloud / git / agent / tools 发布</td>
+    <td>各自健康检查 + 一条主链路</td>
+  </tr>
+  <tr>
+    <td>4</td>
+    <td>web / admin 静态产物替换（nginx 直接换目录）</td>
+    <td>首页可开、登录可用、强刷一次拿新资源</td>
+  </tr>
+  <tr>
+    <td>5</td>
+    <td>desktop / android 安装包发布（各自渠道）</td>
+    <td>新版本能登录、能连 WS</td>
+  </tr>
+  <tr>
+    <td>6</td>
+    <td>wx / alipay 提交审核 → 发布</td>
+    <td>审核通过后灰度放量</td>
+  </tr>
+  <tr>
+    <td>7</td>
+    <td>docs 替换</td>
+    <td>页面与搜索均可用</td>
+  </tr>
+</table>
+
+<h2>接口只增不删</h2>
+<table>
+  <tr>
+    <th>可以</th>
+    <th>不可以</th>
+  </tr>
+  <tr>
+    <td>新增字段（客户端忽略即可）</td>
+    <td>删字段、改字段语义</td>
+  </tr>
+  <tr>
+    <td>新增接口</td>
+    <td>改已有接口的路径或方法</td>
+  </tr>
+  <tr>
+    <td>新增错误码</td>
+    <td>复用旧错误码表达新含义</td>
+  </tr>
+  <tr>
+    <td>放松校验（如放宽长度）</td>
+    <td>收紧校验（老客户端会突然失败）</td>
+  </tr>
+  <tr>
+    <td>响应里多一个 <code>code</code> 分支</td>
+    <td>把 200 改成 4xx 表达业务失败</td>
+  </tr>
+</table>
+<p>原因很实际：客户端装在用户手机/电脑上，你<b>没法强制升级</b>。接口一删，旧版本立刻白屏。</p>
+
+<h2>契约变更的六步</h2>
+<ol>
+  <li><b>写清变更</b>：改哪个接口、加/改哪个字段、对老客户端是否兼容。</li>
+  <li><b>后端先上</b>：新字段/新接口先发布，旧字段保留（可以标"废弃，勿新增使用"）。</li>
+  <li><b>导出契约</b>：springdoc / FastAPI 导出 OpenAPI，更新 <code>povgame-docs/contracts/api/</code>。</li>
+  <li><b>客户端跟进</b>：六端按契约改，改完各自回归。</li>
+  <li><b>观察窗口</b>：至少一个发布周期（建议 2 周），看旧字段调用量降到 0。</li>
+  <li><b>再删旧字段</b>：确认无调用后单独提交一次删除，并在发布记录里注明。</li>
+</ol>
+
+<h2>回滚</h2>
+<table>
+  <tr>
+    <th>场景</th>
+    <th>怎么回</th>
+    <th>注意</th>
+  </tr>
+  <tr>
+    <td>代码有 bug</td>
+    <td>换回上一个 jar / 二进制 / 静态目录</td>
+    <td>先确认数据库迁移是"只增"，否则新库结构配旧代码会报错</td>
+  </tr>
+  <tr>
+    <td>迁移出错</td>
+    <td>前滚：写修复脚本 <code>V{n+1}</code></td>
+    <td>不做 down 脚本，避免二次误操作</td>
+  </tr>
+  <tr>
+    <td>前端白屏</td>
+    <td>nginx 指回旧目录（保留上一版不删）</td>
+    <td>静态站点一定要留上一版产物</td>
+  </tr>
+  <tr>
+    <td>某个服务不可用</td>
+    <td>先降级：关掉依赖它的功能入口</td>
+    <td>登录与对局不能被文件服务拖死</td>
+  </tr>
+</table>
+<div class="note">
+  上线当天的硬规矩：<b>代码与迁移分开准备、分开执行</b>。混在一次操作里，出问题时根本不知道是谁的锅。
+</div>
+
+<h2>每个仓库都带的四个文件</h2>
+<p>
+  12 个仓库根目录结构一致，新开仓库照抄一份即可：<code>LICENSE</code>（BSL 1.1，参数里的
+  <code>Licensed Work</code> 换成该仓库名）、<code>AUTHORS.txt</code>、<code>.mailmap</code>（统一作者邮箱与
+  署名）、<code>.github/FUNDING.yml</code>；README 最后一节固定是「## 许可证」。
+</p>
+<div class="note">
+  许可证是 <b>Business Source License 1.1</b>：允许复制、修改、非生产使用，生产使用需授权；每个版本
+  首次公开发布满六年自动转为 Apache 2.0。改 <code>Licensed Work</code> 时别动其它参数。
+</div>
+
+<h2>灰度与兼容窗口</h2>
+<ul>
+  <li><b>小程序</b>：先体验版给内部 → 再按平台比例放量。</li>
+  <li><b>桌面</b>：安装包先给少量人 → 观察崩溃上报 → 全量。</li>
+  <li><b>Web</b>：直接替换，但保留上一版目录可一键切回。</li>
+  <li><b>后端</b>：单实例时就是"停一下就换"；多实例时逐个替换，保证始终有可用节点。</li>
+</ul>

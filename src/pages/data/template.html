@@ -1,0 +1,211 @@
+<h1>数据设计</h1>
+<p class="lede">三个库、一套通用字段、两条例外规则。数据层最容易埋雷的地方不是表结构，而是"哪些东西不该进表"。</p>
+
+<h2>三个库</h2>
+<table>
+  <tr>
+    <th>库</th>
+    <th>归属</th>
+    <th>放什么</th>
+    <th>迁移工具</th>
+  </tr>
+  <tr>
+    <td><code>povgame</code></td>
+    <td>server（Flyway）</td>
+    <td>身份、租户、产品、对局、办公、AI 会话、仓库映射</td>
+    <td>Flyway V1~V3…</td>
+  </tr>
+  <tr>
+    <td><code>povgame_cloud</code></td>
+    <td>cloud（Go 侧 migrate）</td>
+    <td>文件、目录、版本、配额、分享</td>
+    <td>cloud 自己的迁移脚本</td>
+  </tr>
+  <tr>
+    <td><code>povgame_agent</code></td>
+    <td>agent</td>
+    <td>知识库、会话、用量</td>
+    <td>agent 自己的迁移脚本</td>
+  </tr>
+</table>
+<p>同实例、同账号、同备份，但<b>表不跨库读</b>。谁的表谁迁移，谁的 DDL 谁负责——混着来，一次误操作就全库不可回滚。</p>
+
+<h2>通用字段</h2>
+<table>
+  <tr>
+    <th>字段</th>
+    <th>类型</th>
+    <th>规则</th>
+  </tr>
+  <tr>
+    <td><code>id</code></td>
+    <td><code>bigint</code> 自增 / 雪花</td>
+    <td>主键；对外输出字符串</td>
+  </tr>
+  <tr>
+    <td><code>tenant_id</code></td>
+    <td><code>bigint</code></td>
+    <td>多租户归属，所有业务表必带；查询必带条件</td>
+  </tr>
+  <tr>
+    <td><code>created_at</code> / <code>updated_at</code></td>
+    <td><code>datetime(3)</code></td>
+    <td>毫秒精度；由 MyBatis-Plus 自动填充</td>
+  </tr>
+  <tr>
+    <td><code>created_by</code> / <code>updated_by</code></td>
+    <td><code>bigint</code></td>
+    <td>用户 ID，审计用</td>
+  </tr>
+  <tr>
+    <td><code>deleted</code></td>
+    <td><code>tinyint</code></td>
+    <td>0/1 逻辑删除，配合 MP 的 <code>@TableLogic</code></td>
+  </tr>
+</table>
+
+<h2>库字段与接口字段怎么对应</h2>
+<table>
+  <tr>
+    <th>库里的</th>
+    <th>接口里的</th>
+    <th>规则</th>
+  </tr>
+  <tr>
+    <td><code>login_name</code></td>
+    <td><code>loginName</code></td>
+    <td>下划线转小驼峰，一一对应，<b>不另起名字</b></td>
+  </tr>
+  <tr>
+    <td><code>id</code>（bigint）</td>
+    <td><code>"900731000000000001"</code></td>
+    <td>一律序列化成字符串，避免 JS 精度丢失；客户端不要转 Number</td>
+  </tr>
+  <tr>
+    <td><code>created_at</code>（datetime）</td>
+    <td><code>"2026-12-11T10:20:30.123+08:00"</code></td>
+    <td>ISO 8601 带毫秒与时区，不用时间戳</td>
+  </tr>
+  <tr>
+    <td><code>deleted</code></td>
+    <td>不出现</td>
+    <td>逻辑删除是内部机制，接口层永远看不到这个字段</td>
+  </tr>
+  <tr>
+    <td><code>password_hash</code></td>
+    <td>不出现</td>
+    <td>任何接口都不许回显哈希、盐、密钥</td>
+  </tr>
+</table>
+<p>
+  加一个接口字段前先问一句：<b>它有没有对应的列</b>。没有列却要返回的，是计算值（如
+  <code>quota.usedBytes</code> 的百分比），
+  就在页面里注明"计算字段"；反过来有列但不返回的（哈希、内部标记）也要说明，免得下一个人以为漏了。
+</p>
+
+<h2>流水表不加删除标记</h2>
+<div class="note">
+  <code>t_move</code>、<code>t_record</code>、<code>t_login_log</code> 这类"事实记录"不加
+  <code>deleted</code>：它们只增不删，删了就是篡改历史。要隐藏用查询过滤，不改数据。
+</div>
+
+<h2>核心表</h2>
+<table>
+  <tr>
+    <th>包</th>
+    <th>表</th>
+    <th>要点</th>
+  </tr>
+  <tr>
+    <td>identity</td>
+    <td>
+      <code>t_user</code> / <code>t_tenant</code> / <code>t_tenant_member</code> / <code>t_device</code> /
+      <code>t_sso_ticket</code>
+    </td>
+    <td>成员关系独立成表；票据表靠 <code>expires_at</code> + <code>used</code> 双重判定</td>
+  </tr>
+  <tr>
+    <td>catalog</td>
+    <td><code>t_product</code> / <code>t_product_subscription</code></td>
+    <td>产品定义与租户开通分离；<code>(tenant_id, product_key)</code> 唯一</td>
+  </tr>
+  <tr>
+    <td>game</td>
+    <td><code>t_room</code> / <code>t_move</code> / <code>t_record</code></td>
+    <td><code>uk_room_seq(room_id, seq)</code> 保证幂等；棋局状态由 move 重放得出</td>
+  </tr>
+  <tr>
+    <td>office</td>
+    <td><code>t_doc</code> / <code>t_doc_version</code></td>
+    <td>正文存对象存储，库里只存 <code>objectKey</code> 与版本</td>
+  </tr>
+  <tr>
+    <td>ai</td>
+    <td>
+      <code>t_kb</code> / <code>t_kb_doc</code> / <code>t_chunk</code> / <code>t_session</code> /
+      <code>t_message</code> / <code>t_usage</code>
+    </td>
+    <td>知识库与用量都在 <code>povgame_agent</code>；用量按 token 计量、按租户聚合，只增不删</td>
+  </tr>
+  <tr>
+    <td>cloud</td>
+    <td><code>t_file</code> / <code>t_dir</code> / <code>t_share</code> / <code>t_quota</code></td>
+    <td>元数据 + 关系；字节在 MinIO</td>
+  </tr>
+</table>
+
+<h2>为什么 <code>t_move</code> 是行式而不是 JSON</h2>
+<table>
+  <tr>
+    <th>方案</th>
+    <th>一条棋局</th>
+    <th>问题</th>
+  </tr>
+  <tr>
+    <td>行式（采用）</td>
+    <td>每手一行，<code>seq</code> 自增</td>
+    <td>行数多，但可查、可幂等、可补漏</td>
+  </tr>
+  <tr>
+    <td>JSON 快照</td>
+    <td>整盘一个 JSON 字段</td>
+    <td>并发追加要整列覆盖；断线补漏无法按 seq 定位；审计无粒度</td>
+  </tr>
+</table>
+<p>行式还带来一个副作用好处：<b>复盘 = 按 seq 查一遍</b>，客户端和服务端用同一份数据，不会出现"两个真相"。</p>
+
+<h2>三库同实例的取舍</h2>
+<ul>
+  <li><b>收益</b>：一个连接串、一次备份、一套监控；单人维护成本最低。</li>
+  <li><b>风险</b>：任何一处的 DDL 都影响全实例；误删会一起丢。</li>
+  <li><b>对冲</b>：分库名隔离 + 迁移脚本分开 + 逻辑备份按库导出（见「维护与扩展」）。</li>
+  <li><b>何时真的拆机器</b>：cloud 的 IO 或 agent 的向量检索开始拖慢对局写库时再拆，不提前拆。</li>
+</ul>
+
+<h2>迁移规则</h2>
+<table>
+  <tr>
+    <th>规则</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td>只增不改</td>
+    <td>已执行过的脚本永不修改；改名/删列用新脚本 + 兼容期</td>
+  </tr>
+  <tr>
+    <td>一脚本一目的</td>
+    <td><code>V1__init_identity.sql</code>、<code>V2__add_catalog.sql</code>…，不写"顺手改点别的"</td>
+  </tr>
+  <tr>
+    <td>DDL 显式 collation</td>
+    <td><code>utf8mb4_0900_ai_ci</code> 写在建表语句里，不依赖服务器默认</td>
+  </tr>
+  <tr>
+    <td>索引与唯一键同批</td>
+    <td>加列就加它需要的索引，不留待优化</td>
+  </tr>
+  <tr>
+    <td>回滚靠前滚</td>
+    <td>不做 down 脚本；出问题写"修复脚本 V{n+1}"，与代码回滚配合</td>
+  </tr>
+</table>

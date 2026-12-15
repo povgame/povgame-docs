@@ -1,0 +1,36 @@
+// 图片放大层：深色遮罩铺满视口，图按 max-height 收，说明文字在下方居中。
+.lb {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+  padding: 3vh 3vw;
+  cursor: zoom-out;
+  background: rgba(12, 14, 17, 0.88);
+
+  img {
+    max-width: 94vw;
+    max-height: 86vh;
+    border-radius: 8px;
+    background: #fff;
+  }
+
+  .cap {
+    color: #d7dbe0;
+    font-size: 13px;
+    line-height: 1.6;
+    max-width: 90vw;
+    text-align: center;
+    margin: 0;
+  }
+}
+
+@media print {
+  .lb {
+    display: none !important;
+  }
+}

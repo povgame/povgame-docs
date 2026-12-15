@@ -1,0 +1,307 @@
+<h1>网关与部署</h1>
+<p class="lede">
+  五个后端都挂在 <code>/api/v1</code> 下，端口却各不相同。把"哪个前缀归谁"钉在 nginx 里，前端才能只记一个
+  baseURL——这一页是全栈唯一的路由真相。
+</p>
+
+<h2>一个域名，三条路</h2>
+<table>
+  <tr>
+    <th>入口</th>
+    <th>交给谁</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td>静态资源 <code>/</code></td>
+    <td>nginx 直接读磁盘</td>
+    <td>web / admin / docs 的构建产物，各占一个目录；不进任何服务进程</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/*</code></td>
+    <td>按前缀分给五个后端</td>
+    <td>下面那张路由表</td>
+  </tr>
+  <tr>
+    <td><code>/ws/game</code></td>
+    <td>server 8080，走 Upgrade</td>
+    <td>握手阶段自己验 token、定租户、查开通（见「一次请求的链路」）</td>
+  </tr>
+</table>
+<p>
+  生产环境<b>同域</b>：页面和接口同源，浏览器不发预检请求，也不需要 CORS 白名单。这一条省掉的不只是配置，还有
+  "上线后才发现某个端少了 <code>Access-Control-Allow-Origin</code>"这类事故。
+</p>
+
+<h2>路由表</h2>
+<p>按<b>资源归属</b>分，不按服务名分。新增一类接口，先在这里加一行，再写代码。</p>
+<table>
+  <tr>
+    <th>路径前缀</th>
+    <th>上游</th>
+    <th>管什么</th>
+  </tr>
+  <tr>
+    <td><code>/.well-known/jwks.json</code></td>
+    <td><code>server:8080</code></td>
+    <td>公钥集合，唯一一个不在 <code>/api/v1</code> 下的接口</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/auth/</code></td>
+    <td><code>server:8080</code></td>
+    <td>注册、登录、刷新、切租户、SSO 票据</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/tenants/</code></td>
+    <td><code>server:8080</code></td>
+    <td>租户、成员、角色、产品开通、配额视图</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/products/</code>、<code>/api/v1/devices/</code></td>
+    <td><code>server:8080</code></td>
+    <td>产品目录、设备登记与踢下线</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/rooms/</code>、<code>/api/v1/docs/</code>、<code>/api/v1/admin/</code></td>
+    <td><code>server:8080</code></td>
+    <td>各产品自己的业务接口（对局、文档、管理台），由 server 编排</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/files/</code>、<code>/api/v1/dirs/</code>、<code>/api/v1/shares/</code></td>
+    <td><code>cloud:8081</code></td>
+    <td>文件元数据、分片会话、预签名、目录、分享</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/repos/</code>、<code>/api/v1/git/</code></td>
+    <td><code>git:8082</code></td>
+    <td>仓库、分支、提交、流水线；内嵌 Gitea 只监听本机 3000</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/ai/</code></td>
+    <td><code>agent:8083</code></td>
+    <td>对话（SSE）、会话、知识库、用量</td>
+  </tr>
+  <tr>
+    <td><code>/api/v1/tools/</code></td>
+    <td><code>tools:8084</code></td>
+    <td>向量化、分类、风格迁移、异步任务查询</td>
+  </tr>
+  <tr>
+    <td>其余 <code>/api/v1/</code></td>
+    <td><code>server:8080</code></td>
+    <td>兜底。server 对不认识的前缀必须直接 404，<b>不许</b>回一个空列表</td>
+  </tr>
+  <tr>
+    <td><code>/ws/game</code></td>
+    <td><code>server:8080</code></td>
+    <td>WebSocket，需 <code>Upgrade</code> 与 <code>Connection</code> 两个头</td>
+  </tr>
+</table>
+<div class="note">
+  兜底给 server 是刻意的：漏配一条 <code>location</code> 时，请求会打到 server 上并 404，<b>错得看得见</b>。
+  反过来如果兜底给"任意一个能返回空数据的服务"，就会变成"文件列表永远是空的"，排查要花半天。
+</div>
+
+<h2>为什么按前缀分，不按子域 / 请求头分</h2>
+<table>
+  <tr>
+    <th>做法</th>
+    <th>问题</th>
+  </tr>
+  <tr>
+    <td>按前缀（采用）</td>
+    <td> 前端一个 <code>baseURL</code>；日志按路径就能切分服务；每个服务能单独限流、单独扩容 </td>
+  </tr>
+  <tr>
+    <td>每个服务一个子域</td>
+    <td>变成跨域，六个端都要配 CORS 与 Cookie 域；证书也多几张</td>
+  </tr>
+  <tr>
+    <td>靠请求头或 <code>?service=</code> 转发</td>
+    <td>nginx 无法按头做 location 级缓存与限流，日志也看不出归属</td>
+  </tr>
+</table>
+
+<h2>nginx 片段</h2>
+<p>只需要一个 <code>server</code> 块。抄的时候注意注释里的三条陷阱。</p>
+<div class="code">
+  <div class="ln">server {</div>
+  <div class="ln" style="padding-left: 2ch">listen 443 ssl http2;</div>
+  <div class="ln" style="padding-left: 2ch">server_name povgame.example.com;</div>
+  <div class="ln" style="padding-left: 2ch">root /srv/povgame/web/current; # 静态站：换目录即换版本</div>
+  <div class="ln" style="padding-left: 2ch">client_max_body_size 12m; # 陷阱一：直传上限，留 2m 余量</div>
+  <div class="ln"></div>
+  <div class="ln" style="padding-left: 2ch"
+    >location = /.well-known/jwks.json { proxy_pass http://127.0.0.1:8080; }</div
+  >
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/auth/ { proxy_pass http://127.0.0.1:8080; }</div>
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/tenants/ { proxy_pass http://127.0.0.1:8080; }</div>
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/files/ { proxy_pass http://127.0.0.1:8081; }</div>
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/dirs/ { proxy_pass http://127.0.0.1:8081; }</div>
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/shares/ { proxy_pass http://127.0.0.1:8081; }</div>
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/repos/ { proxy_pass http://127.0.0.1:8082; }</div>
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/ai/ {</div>
+  <div class="ln" style="padding-left: 4ch">proxy_pass http://127.0.0.1:8083;</div>
+  <div class="ln" style="padding-left: 4ch">proxy_buffering off; # 陷阱二：SSE 必须关缓冲</div>
+  <div class="ln" style="padding-left: 4ch">proxy_read_timeout 300s;</div>
+  <div class="ln" style="padding-left: 4ch">add_header X-Accel-Buffering no;</div>
+  <div class="ln" style="padding-left: 2ch">}</div>
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/tools/ { proxy_pass http://127.0.0.1:8084; }</div>
+  <div class="ln" style="padding-left: 2ch">location ^~ /api/v1/ { proxy_pass http://127.0.0.1:8080; } # 兜底</div>
+  <div class="ln"></div>
+  <div class="ln" style="padding-left: 2ch">location = /ws/game { # 陷阱三：少一个头就 400</div>
+  <div class="ln" style="padding-left: 4ch">proxy_pass http://127.0.0.1:8080;</div>
+  <div class="ln" style="padding-left: 4ch">proxy_http_version 1.1;</div>
+  <div class="ln" style="padding-left: 4ch">proxy_set_header Upgrade $http_upgrade;</div>
+  <div class="ln" style="padding-left: 4ch">proxy_set_header Connection "upgrade";</div>
+  <div class="ln" style="padding-left: 4ch">proxy_read_timeout 3600s; # 长连接，别用默认 60s</div>
+  <div class="ln" style="padding-left: 2ch">}</div>
+  <div class="ln"></div>
+  <div class="ln" style="padding-left: 2ch">location / { try_files $uri $uri/ /index.html; } # hash 路由也走它</div>
+  <div class="ln" style="padding-left: 2ch"
+    >location /docs/ { alias /srv/povgame/docs/current/; try_files $uri $uri/ /docs/index.html; }</div
+  >
+  <div class="ln">}</div>
+</div>
+<p>
+  所有 <code>proxy_pass</code> 都要配同一组转发头：<code>Host</code>、<code>X-Real-IP</code>、
+  <code>X-Forwarded-For</code>、<code>X-Forwarded-Proto</code>。少了它们，服务端日志里的 IP 全是
+  <code>127.0.0.1</code>，限流也会把所有人当成同一个人。
+</p>
+
+<h2>三条陷阱，逐条拆开</h2>
+<table>
+  <tr>
+    <th>现象</th>
+    <th>原因</th>
+    <th>正解</th>
+  </tr>
+  <tr>
+    <td>对话接口"等全部生成完才一次性返回"</td>
+    <td>nginx 默认缓冲响应，SSE 被攒成一整块</td>
+    <td><code>proxy_buffering off</code> + 后端响应头 <code>X-Accel-Buffering: no</code>，两道都要</td>
+  </tr>
+  <tr>
+    <td>WebSocket 一连就断，日志 400</td>
+    <td>缺 <code>Upgrade</code> / <code>Connection</code>，或 <code>proxy_http_version</code> 还是 1.0</td>
+    <td>三个一起改；再把 <code>proxy_read_timeout</code> 拉到 1 小时</td>
+  </tr>
+  <tr>
+    <td>传 30MB 文件报 413</td>
+    <td><code>client_max_body_size</code> 默认 1m</td>
+    <td>直传接口限 10MB（配 <code>12m</code>）；更大的走预签名直连 MinIO，<b>不经过 nginx</b></td>
+  </tr>
+</table>
+<p>
+  第三条还有个前提：大文件的分片 PUT 直接打到 MinIO 的地址，所以 <code>curl</code> 能通、网页能传，但 nginx 的
+  <code>access.log</code> 里看不到这次上传。这不是漏配，是设计——字节不过业务服务，也不过网关。
+</p>
+
+<h2>端口暴露面</h2>
+<p>公网上只应该存在 80 / 443 两个端口。其余全部只听内网或本机：</p>
+<table>
+  <tr>
+    <th>端口</th>
+    <th>听谁</th>
+    <th>对公网</th>
+  </tr>
+  <tr>
+    <td>80 / 443</td>
+    <td>nginx</td>
+    <td><b>开</b>；80 只做 301 到 443</td>
+  </tr>
+  <tr>
+    <td>8080 / 8081 / 8082 / 8083 / 8084</td>
+    <td>五个后端</td>
+    <td><b>关</b>；只允许 nginx 所在机器访问，服务间调用走内网地址</td>
+  </tr>
+  <tr>
+    <td>5173 / 5174 / 5175 / 5176</td>
+    <td>前端 dev server</td>
+    <td><b>关</b>；只在开发机出现，生产没有这些进程</td>
+  </tr>
+  <tr>
+    <td>3306（MySQL）、6379（Redis）</td>
+    <td>数据层</td>
+    <td><b>关</b>；只听 <code>127.0.0.1</code>，连内网都不开</td>
+  </tr>
+  <tr>
+    <td>9000 / 9001（MinIO）</td>
+    <td>对象存储</td>
+    <td><b>关</b>；9001 控制台只从本机 SSH 隧道进</td>
+  </tr>
+  <tr>
+    <td>3000（内嵌 Gitea）</td>
+    <td>git 服务内部</td>
+    <td><b>关</b>；只听 <code>127.0.0.1</code>，外部一律经 <code>8082</code></td>
+  </tr>
+</table>
+<div class="note">
+  这张表和「本地环境」的端口表是同一套数字，区别只在前两列：开发机上全都开着，生产只开 80/443。
+  改任何一个端口，两页一起改，nginx 与 docker-compose 一起改。
+</div>
+
+<h2>开发期怎么绕开跨域</h2>
+<p>开发机是 5173 访问 8080，天然跨域。两种做法，选一种，别在 Java 里写 <code>@CrossOrigin</code>：</p>
+<table>
+  <tr>
+    <th>做法</th>
+    <th>怎么配</th>
+    <th>代价</th>
+  </tr>
+  <tr>
+    <td>前端 dev server 代理（推荐）</td>
+    <td>webpack / vite 的 <code>proxy</code> 把 <code>/api</code> 转发到 <code>localhost:8080</code> 等五个端口</td>
+    <td>代理规则要和上表一致，等于在开发侧抄一遍路由表</td>
+  </tr>
+  <tr>
+    <td>本机 nginx</td>
+    <td>用同一份 <code>nginx.conf</code>，只把 <code>server_name</code> 改成 <code>localhost</code></td>
+    <td>多一个进程要起，但<b>开发与生产同构</b>，路由问题提前暴露</td>
+  </tr>
+</table>
+<p>
+  选第二种的收益在这：代理规则抄错时，报错发生在开发期（404、500），而不是上线后。所以一旦发现自己反复
+  调代理规则，就切到本机 nginx——配置只有一份，抄错的机会为零。
+</p>
+
+<h2>多实例之前必须想清楚的一件事</h2>
+<p>
+  现在所有服务都是单实例，nginx 直接指向一个上游。要加到两个实例，除了 <code>upstream</code> 加一行，
+  还得先解决<b>房间广播</b>：A 机器的连接在房间 1，B 机器收到"落子"后广播给自己手里的连接，房间 1 就收不到。
+</p>
+<table>
+  <tr>
+    <th>方案</th>
+    <th>适用</th>
+  </tr>
+  <tr>
+    <td>粘性会话（按 <code>roomNo</code> 或 IP 哈希）</td>
+    <td>先撑一阵；重启那台机器时，连接全掉</td>
+  </tr>
+  <tr>
+    <td>Redis pub/sub 广播</td>
+    <td>正解；引入一个中间件，但不引 Kafka</td>
+  </tr>
+</table>
+<p> 其余四个服务都是无状态或只依赖数据库，加实例不需要额外设计——<code>tools</code> 尤其如此，它本来就是无状态的。 </p>
+
+<h2>这张表怎么维护</h2>
+<ol>
+  <li>新接口先在「接口契约」里登记归属前缀（<code>/files</code> → cloud 这类判断只做一次）。</li>
+  <li>同一个提交里加 nginx <code>location</code>，并在本页表格补一行。</li>
+  <li>上线前自检：五个前缀各打一条 <code>curl</code>，看 <code>traceId</code> 是不是来自预期的服务。</li>
+</ol>
+<div class="code">
+  <div class="ln">curl -s https://$HOST/api/v1/auth/me -H "Authorization: Bearer $T" | jq .traceId</div>
+  <div class="ln"
+    >curl -s https://$HOST/api/v1/files?pageNum=1 -H "Authorization: Bearer $T" -H "X-Tenant-Id: $TID" | jq .code</div
+  >
+  <div class="ln"
+    >curl -s https://$HOST/api/v1/ai/sessions -H "Authorization: Bearer $T" -H "X-Tenant-Id: $TID" | jq .code</div
+  >
+  <div class="ln">curl -si https://$HOST/ws/game | head -1 # 期望 400 或 426，不是 404</div>
+</div>
+<p>
+  最后一条判据最省事：<code>/ws/game</code> 返回 404 说明 <code>location</code> 没生效（打到了静态站）， 返回 400 / 426
+  才说明请求已经到了 server 的握手逻辑。
+</p>

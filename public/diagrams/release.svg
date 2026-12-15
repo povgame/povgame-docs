@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 624" width="1120" height="624" role="img" aria-label="上线顺序：三层，三道闸">
+  <title>上线顺序：三层，三道闸</title>
+  <style>
+    text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif; }
+    .bg { fill:#ffffff; }
+    .box { fill:#f6f7f9; stroke:#dcdfe4; stroke-width:1; }
+    .box-hi { fill:#ffffff; stroke:#c3c9d2; stroke-width:1; }
+    .chip { fill:#ffffff; stroke:#dcdfe4; stroke-width:1; }
+    .t { fill:#1f2328; font-size:18px; font-weight:600; }
+    .t-sm { fill:#1f2328; font-size:15.5px; font-weight:600; }
+    .s { fill:#5b6270; font-size:14.5px; }
+    .s-xs { fill:#828a96; font-size:13px; }
+    .mono { font-family:'SF Mono', Menlo, Consolas, monospace; fill:#5b6270; font-size:13.5px; }
+    .arr { stroke:#9aa1ab; stroke-width:1.4; fill:none; }
+    .arr-hi { stroke:#5b6270; stroke-width:1.6; fill:none; }
+    .lbl { fill:#68707d; font-size:13.5px; }
+    .tag { fill:#fff; stroke:#dcdfe4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="1120" height="624"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa1ab"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6270"/>
+    </marker>
+  </defs>
+<rect class="box-hi" x="30" y="24" width="760" height="88" rx="10"/><text class="t-sm" x="48" y="51">① 中间件</text><text class="s" x="48" y="76">docker compose（redis + minio）；brew mysql</text><text class="s" x="48" y="98">先起，等健康检查通过再往下</text><path class="arr" d="M410,112 L410,140" marker-end="url(#a)"/><text class="lbl" x="430" y="130" text-anchor="start">闸 1　/actuator/health = UP</text><rect class="box-hi" x="30" y="144" width="760" height="88" rx="10"/><text class="t-sm" x="48" y="171">② 后端</text><text class="s" x="48" y="196">server :8080；cloud / agent / tools 按需</text><text class="s" x="48" y="218">server 先起，其余跟着</text><path class="arr" d="M410,232 L410,260" marker-end="url(#a)"/><text class="lbl" x="430" y="250" text-anchor="start">闸 2　JWKS 可读、登录能通</text><rect class="box-hi" x="30" y="264" width="760" height="88" rx="10"/><text class="t-sm" x="48" y="291">③ 前端</text><text class="s" x="48" y="316">web / admin / docs</text><text class="s" x="48" y="338">最后换：前面不通就别发</text><path class="arr" d="M410,376 L410,388" marker-end="url(#a)"/><text class="lbl" x="430" y="382" text-anchor="start">闸 3　打开 5173：登录、建房、传文件</text><text class="s" x="30" y="432" text-anchor="start">闸门通过再进下一层；任何一道不过，回滚只是「把刚起的那层停掉」，不动数据。</text><rect class="box" x="30" y="452" width="520" height="84" rx="10"/><text class="t-sm" x="48" y="479">回滚</text><text class="s" x="48" y="504">后端回滚用镜像 tag，前端回滚用上一次产物</text><text class="s" x="48" y="526">Flyway 只做 forward：迁移只增不改</text><rect class="box" x="580" y="452" width="510" height="84" rx="10"/><text class="t-sm" x="598" y="479">发布前固定动作</text><text class="s" x="598" y="504">备份库 → 跑迁移 → 起服务 → 冒烟</text><text class="s" x="598" y="526">冒烟脚本就是三道闸，人工不再另记一套</text><text class="s" x="30" y="572" text-anchor="start">顺序不能换：中间件没 UP 就起后端，只会得到一堆连接超时；前端先发，用户会打到一个还没起来的 API。</text><text class="s" x="30" y="598" text-anchor="start">三道闸写进脚本，不写在某个人脑子里——这样第二天换人来发，结果一样。</text></svg>

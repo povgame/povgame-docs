@@ -1,0 +1,161 @@
+<h1>维护与扩展</h1>
+<p class="lede">这一页是"要动它的时候怎么动"。每条都是一个检查单，照着走就不会踩到前面几页的坑。</p>
+
+<h2>加一个页面（文档站）</h2>
+<ol>
+  <li>在 <code>src/site.config.js</code> 的某个 tab 的 <code>pages</code> 里加一项 <code>{ slug, title }</code>。</li>
+  <li>
+    建目录 <code>src/pages/&lt;slug&gt;/</code>，放 <code>index.js</code>（两行模板）与 <code>template.html</code>。
+  </li>
+  <li><code>npm run dev</code>：路由、左侧导航、顶部标签由配置自动生成，不需要动别的文件。</li>
+  <li>
+    写正文时只用约定过的标签（<code>h2</code>、<code>table</code>、<code>flow</code>、<code>note</code>），右侧「本页内容」会自动扫描
+    <code>h2</code>。
+  </li>
+  <li><code>npm run build</code>：会自动重建搜索索引，新页面才能被搜到。</li>
+</ol>
+
+<h2>加一个端</h2>
+<table>
+  <tr>
+    <th>步骤</th>
+    <th>检查点</th>
+  </tr>
+  <tr>
+    <td>1. 定位置</td>
+    <td>它是否真需要？六端已经覆盖 web/桌面/两个小程序/安卓</td>
+  </tr>
+  <tr>
+    <td>2. 定入口</td>
+    <td>只用 <code>/api/v1</code> 契约；没有"为它新开的接口"</td>
+  </tr>
+  <tr>
+    <td>3. 建 ApiClient</td>
+    <td>满足「接口契约」里六条共同要求（统一出口、加头、抛错、刷新去重、超时、可取消）</td>
+  </tr>
+  <tr>
+    <td>4. 登录路径</td>
+    <td>走同一登录接口；小程序类用 code 换 token，<code>platform</code> 区分</td>
+  </tr>
+  <tr>
+    <td>5. 记入文档</td>
+    <td>「系统全景」仓库表 + 「分层与边界」依赖表 + 「构建与打包」矩阵，三处都要补</td>
+  </tr>
+</table>
+
+<h2>加一个服务</h2>
+<p>先过「服务拆分」的五条准入条件。通过后：</p>
+<ol>
+  <li>定端口，写进端口表（端口是契约，客户端会写死）。</li>
+  <li>定它的库（或明确"无状态、不建库"）。</li>
+  <li>定认证方式：验 JWKS，还是内网密钥。</li>
+  <li>加健康检查 <code>/health</code>，纳入启动顺序。</li>
+  <li>更新「系统全景」仓库表、「分层与边界」依赖表、「构建与打包」矩阵。</li>
+</ol>
+
+<h2>升级依赖</h2>
+<table>
+  <tr>
+    <th>规则</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td>一次一个</td>
+    <td>不要"顺手把五个一起升"，出问题无法二分</td>
+  </tr>
+  <tr>
+    <td>先改文档表格</td>
+    <td>「技术栈与版本」是权威，先改它再改代码</td>
+  </tr>
+  <tr>
+    <td>跑三条主链路</td>
+    <td>登录 → 建房 → 传文件；过了再继续</td>
+  </tr>
+  <tr>
+    <td>客户端依赖要重打包</td>
+    <td>dev server 正常 ≠ 安装包正常（尤其 Tauri、安卓混淆）</td>
+  </tr>
+  <tr>
+    <td>大版本单独一轮</td>
+    <td>如 Spring Boot 3.5 → 4.x、MySQL 9.x 升级，单独一个周期做</td>
+  </tr>
+</table>
+
+<h2>数据与备份</h2>
+<table>
+  <tr>
+    <th>对象</th>
+    <th>频率</th>
+    <th>做法</th>
+    <th>验证</th>
+  </tr>
+  <tr>
+    <td>MySQL</td>
+    <td>每日</td>
+    <td><code>mysqldump --single-transaction</code> 按库导出</td>
+    <td>每月真恢复一次到临时库</td>
+  </tr>
+  <tr>
+    <td>MinIO</td>
+    <td>每日增量</td>
+    <td>镜像桶到备份盘 / 另一台</td>
+    <td>随机取三个文件能下载</td>
+  </tr>
+  <tr>
+    <td>Gitea 裸仓库</td>
+    <td>每日</td>
+    <td>打包 <code>repositories/</code> 目录</td>
+    <td>能 clone 出来</td>
+  </tr>
+  <tr>
+    <td>密钥与配置</td>
+    <td>变更时</td>
+    <td>单独存放（不进仓库）</td>
+    <td>换机器能起</td>
+  </tr>
+</table>
+<div class="note">没验证过的备份等于没有备份。恢复演练要和"迁移脚本能不能跑"一样，当成常规动作。</div>
+
+<h2>健康检查与日志</h2>
+<ul>
+  <li>每个服务暴露 <code>/health</code>（或 Java 侧 <code>/actuator/health</code>），返回依赖状态而不只是"活着"。</li>
+  <li>日志按天切割、保留 14 天；错误日志单独一份便于 grep。</li>
+  <li>关键指标：登录成功率、对局建房间耗时、上传失败率、AI 超时率、WS 在线连接数。</li>
+  <li><code>traceId</code> 是排障的第一入口：用户报障只要它，能串起网关、服务与 SQL。</li>
+</ul>
+
+<h2>横向扩展：什么时候换部署形态</h2>
+<table>
+  <tr>
+    <th>信号</th>
+    <th>动作</th>
+  </tr>
+  <tr>
+    <td>某个包的代码量超过全站一半</td>
+    <td>先看是不是"业务真的多"，多数是职责没分好</td>
+  </tr>
+  <tr>
+    <td>cloud 的 IO 拖慢对局写库</td>
+    <td>把 cloud 与主库分机器（同实例不同库先不动）</td>
+  </tr>
+  <tr>
+    <td>agent 的向量检索吃满内存</td>
+    <td>agent 单独一台，Milvus 独立部署</td>
+  </tr>
+  <tr>
+    <td>单机 WS 连接上万、或需要热升级</td>
+    <td>先加 Redis Pub/Sub 广播与房间一致性哈希，再起第二个实例；否则同一房间的会话会落在两台机器上</td>
+  </tr>
+</table>
+<p>
+  原则：<b>先垂直加资源，再水平拆服务</b>。拆服务换来的是运维复杂度，不是性能。当前部署形态：4 个后端进程 + 1 台 MySQL
+  +1 台 Redis + 1 台 MinIO，同机足够。
+</p>
+
+<h2>文档即契约</h2>
+<ol>
+  <li>改接口 → 先改「接口契约」与 <code>contracts/api/</code>，再改代码。</li>
+  <li>改端口/依赖/版本 → 改对应页的表格，三处联动：全景、分层、打包。</li>
+  <li>踩到新坑 → 写进最近的 README（仓库自己）或对应页的"常见坑"（跨仓库）。</li>
+  <li>一件事只在一个地方说。发现两处说法不一致，先删一处——这是最容易积累的债。</li>
+</ol>

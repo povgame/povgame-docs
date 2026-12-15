@@ -1,0 +1,257 @@
+<h1>维护者技能地图</h1>
+<p class="lede">
+  一个人维护 12
+  个仓库，不可能样样精通。这张表把能力分成三层：<b>必须会改、看得懂能查、遇到再学</b>。分不清这三层，就会在"什么都不敢动"和"什么都想学"之间来回。
+</p>
+
+<h2>三层能力</h2>
+<div class="cards cards-3">
+  <div class="card">
+    <div class="k">L1 · 必须会改</div>
+    <div class="v">不看文档也能改一处，并自己验证改对了</div>
+  </div>
+  <div class="card">
+    <div class="k">L2 · 看得懂能查</div>
+    <div class="v">知道它在干什么，出问题知道去哪查</div>
+  </div>
+  <div class="card">
+    <div class="k">L3 · 遇到再学</div>
+    <div class="v">只在特定任务里碰，卡住时现查最快</div>
+  </div>
+</div>
+
+<h2>L1：必须会改</h2>
+<table>
+  <tr>
+    <th>领域</th>
+    <th>到什么程度</th>
+    <th>对应模块</th>
+  </tr>
+  <tr>
+    <td>Java + Spring Boot</td>
+    <td>能写 Controller→Service→Mapper 一条完整链路，会用事务、拦截器、全局异常</td>
+    <td><code>povgame-server</code></td>
+  </tr>
+  <tr>
+    <td>MyBatis-Plus</td>
+    <td><code>BaseMapper</code> + <code>LambdaQueryWrapper</code>，会写分页与自定义 SQL</td>
+    <td>所有业务包</td>
+  </tr>
+  <tr>
+    <td>SQL 与索引</td>
+    <td>能写 JOIN、能看懂执行计划、知道为什么加 <code>uk_room_seq</code></td>
+    <td>数据层</td>
+  </tr>
+  <tr>
+    <td>Flyway</td>
+    <td>会写 <code>V{n}__xxx.sql</code>，知道"只增不改"</td>
+    <td>迁移</td>
+  </tr>
+  <tr>
+    <td>React + TS</td>
+    <td>组件、props、hooks、请求封装、基础样式布局</td>
+    <td><code>povgame-web</code></td>
+  </tr>
+  <tr>
+    <td>Vue 3</td>
+    <td><code>&lt;script setup&gt;</code>、ref/reactive、props/emit</td>
+    <td><code>povgame-admin</code></td>
+  </tr>
+  <tr>
+    <td>CSS 布局</td>
+    <td>flex / grid、响应式断点、CSS 变量换主题</td>
+    <td>三套前端</td>
+  </tr>
+  <tr>
+    <td>Redis</td>
+    <td>缓存、Set、过期、简单计数限流</td>
+    <td>准入缓存、在线状态</td>
+  </tr>
+  <tr>
+    <td>Git</td>
+    <td>分支、合并、冲突解决、看 diff</td>
+    <td>全部</td>
+  </tr>
+</table>
+
+<h2>L1：必须会改（工程侧）</h2>
+<table>
+  <tr>
+    <th>领域</th>
+    <th>到什么程度</th>
+    <th>对应模块</th>
+  </tr>
+  <tr>
+    <td>Linux 命令行</td>
+    <td>看日志、查端口、查进程、权限、<code>curl</code> 自测</td>
+    <td>部署与排障</td>
+  </tr>
+  <tr>
+    <td>Docker</td>
+    <td>会写 compose 起 redis/minio，会用 logs / exec 进去看</td>
+    <td>本地环境</td>
+  </tr>
+  <tr>
+    <td>nginx</td>
+    <td>静态目录、反向代理、HTTPS 基本配置</td>
+    <td>上线</td>
+  </tr>
+  <tr>
+    <td>MySQL 运维</td>
+    <td>备份、恢复、慢查询看一眼</td>
+    <td>Data</td>
+  </tr>
+</table>
+
+<h2>L2：看得懂能查</h2>
+<table>
+  <tr>
+    <th>领域</th>
+    <th>要懂的点</th>
+    <th>不懂会怎样</th>
+  </tr>
+  <tr>
+    <td>JWT / RS256</td>
+    <td>签名防篡改、公私钥分工、JWKS 缓存与轮换</td>
+    <td>改 token 结构时改坏全部服务</td>
+  </tr>
+  <tr>
+    <td>WebSocket</td>
+    <td>握手、心跳、关闭码、重连与补漏</td>
+    <td>断线问题只能靠猜</td>
+  </tr>
+  <tr>
+    <td>Go + Gin</td>
+    <td>路由、中间件、JSON 绑定、<code>io.Copy</code> 流式</td>
+    <td>文件服务改动无人敢碰</td>
+  </tr>
+  <tr>
+    <td>Python + FastAPI</td>
+    <td>路由、Pydantic 模型、venv、uvicorn</td>
+    <td>AI 与 tools 只能整体重装</td>
+  </tr>
+  <tr>
+    <td>对象存储 / S3</td>
+    <td>bucket、object key、预签名、302 下载</td>
+    <td>上传下载问题定位不到存储层</td>
+  </tr>
+  <tr>
+    <td>Tauri 2</td>
+    <td>窗口/托盘/目录监听在 Rust 侧，界面在 React 侧</td>
+    <td>桌面端打包与权限问题卡死</td>
+  </tr>
+  <tr>
+    <td>Android Compose</td>
+    <td>状态、导航、协程、Gradle 变体与签名</td>
+    <td>发版只能照抄旧命令</td>
+  </tr>
+  <tr>
+    <td>小程序双端</td>
+    <td>WXML/AXML 差异、登录 code 流程、上传限制</td>
+    <td>两端改动互相踩</td>
+  </tr>
+  <tr>
+    <td>Webpack / Zipaper</td>
+    <td>模板转 JSON、hash 路由、publicPath 分模式</td>
+    <td>文档站改一处白屏一天</td>
+  </tr>
+</table>
+
+<h2>L3：遇到再学</h2>
+<table>
+  <tr>
+    <th>东西</th>
+    <th>在哪些地方会碰到</th>
+  </tr>
+  <tr>
+    <td>Milvus / 向量检索</td>
+    <td>知识库检索、问答引用出处</td>
+  </tr>
+  <tr>
+    <td>LangGraph 编排</td>
+    <td>多步流程：检索 → 模型 → 工具</td>
+  </tr>
+  <tr>
+    <td>Canvas 2D 细节</td>
+    <td>图片工坊的滤镜、撤销与导出</td>
+  </tr>
+  <tr>
+    <td>Gitea REST</td>
+    <td>代码平台的建仓、权限映射、分支</td>
+  </tr>
+  <tr>
+    <td>SSE</td>
+    <td>构建日志实时滚动</td>
+  </tr>
+  <tr>
+    <td>K8s</td>
+    <td>单机部署不够时才会用到；当前部署形态是单机</td>
+  </tr>
+</table>
+
+<h2>"必须会"的判断标准</h2>
+<div class="note">
+  不看文档，能不能在 30 分钟内完成：<b>加一个字段（表 + 实体 + 接口 + 前端展示）</b>，并自己跑通验证。能，就是
+  L1；不能但知道去哪查，是 L2；连"该去哪查"都不知道，就得先补这一块。
+</div>
+
+<h2>能力自检 12 问</h2>
+<ol>
+  <li>给你一台空机器，能不能按文档把 MySQL + Redis + MinIO + server + web 起起来？</li>
+  <li>接口返回 500，能不能用 <code>traceId</code> 在 10 分钟内定位到具体那行 SQL？</li>
+  <li>能不能说清"为什么业务失败用 <code>code</code>，不用 HTTP 状态码"？</li>
+  <li>能不能在不改代码的前提下，给某租户停用一个产品并立刻生效？</li>
+  <li>能不能解释 token 过期时为什么只刷新一次？</li>
+  <li>能不能说出 WS 关闭码里哪几个不该重连？</li>
+  <li>能不能自己写一个分片上传的客户端（哪怕用 curl）？</li>
+  <li>能不能在不改任何客户端的情况下加一个后端接口，并让旧客户端不受影响？</li>
+  <li>能不能把一个新页面加进文档站（只改配置 + 建目录）？</li>
+  <li>能不能打出 Windows 的桌面安装包？知道为什么不能在 mac 上打吗？</li>
+  <li>能不能从备份把数据恢复到另一台机器，并验证业务能跑？</li>
+  <li>能不能说出"这个改动会影响哪几个仓库、要按什么顺序发布"？</li>
+</ol>
+
+<h2>接手第一周</h2>
+<p>不用先补课，边做边补。按这个顺序走一遍，一周后就能独立改动。</p>
+<table>
+  <tr>
+    <th>天</th>
+    <th>做什么</th>
+    <th>要产出什么</th>
+  </tr>
+  <tr>
+    <td>1</td>
+    <td>读概览三页 + 起本地环境</td>
+    <td>能登录、能看到产品卡片、文档站能打开</td>
+  </tr>
+  <tr>
+    <td>2</td>
+    <td>读「一次请求的链路」，用 <code>curl</code> 走一遍登录→建房</td>
+    <td>手里有 token，能解释每一步落到哪张表</td>
+  </tr>
+  <tr>
+    <td>3</td>
+    <td>读「登录体系」「租户与权限」</td>
+    <td>能说清 tenantId 从哪来、怎么校验、产品准入在哪一层</td>
+  </tr>
+  <tr>
+    <td>4</td>
+    <td>加一个小字段：表 → 实体 → 接口 → 前端展示</td>
+    <td>一个能跑通的最短链路，含迁移脚本</td>
+  </tr>
+  <tr>
+    <td>5</td>
+    <td>读「构建与打包」「发布与上线」，打一次开发者自己的包</td>
+    <td>知道改动会影响哪几个仓库、按什么顺序发</td>
+  </tr>
+</table>
+<p>
+  一条纪律：<b>卡住超过 1 小时就记下来先跳过</b>，换一个小任务。补课留给"做完之后回头串一遍"——先串再做的效率反而低。
+</p>
+
+<h2>最后一条原则</h2>
+<div class="note">
+  任何一处"需要你相信它、但说不清原理"的设计，都不是高级，是隐患。要么把它拆简单，要么写进本站直到能说清。<b
+    >看不懂的地方，就是下次事故的地方。</b
+  >
+</div>

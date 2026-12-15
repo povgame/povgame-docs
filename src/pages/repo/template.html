@@ -1,0 +1,212 @@
+<h1>仓库、目录与命名</h1>
+<p class="lede">12 个仓库要能各自 clone、各自装、各自跑。能否做到，全看三条硬规矩有没有在被遵守。</p>
+
+<h2>仓库地址</h2>
+<p>
+  全部仓库在<a class="gap" href="https://github.com/povgame" target="_blank" rel="noopener">github.com/povgame</a
+  >下，地址就是 <code>https://github.com/povgame/&lt;仓库名&gt;</code>。一次拉全：
+</p>
+<div class="code">
+  <div class="ln">for r in server web cloud git agent tools admin desktop android wx alipay docs; do</div>
+  <div class="ln" style="padding-left: 2ch">git clone "https://github.com/povgame/povgame-$r.git"</div>
+  <div class="ln">done</div>
+</div>
+
+<h2>三条硬规矩</h2>
+<table>
+  <tr>
+    <th>规矩</th>
+    <th>具体要求</th>
+    <th>怎么验证</th>
+  </tr>
+  <tr>
+    <td>不跨目录引用</td>
+    <td>代码里不出现 <code>../povgame-xxx</code>、不出现别的仓库包名</td>
+    <td>在根目录 <code>grep -rn "\.\./povgame-"</code> 应为空</td>
+  </tr>
+  <tr>
+    <td>目录自包含</td>
+    <td>
+      每个仓库有自己的 <code>package.json</code> / <code>pom.xml</code> / <code>pyproject.toml</code>、自己的
+      README、自己的 <code>.gitignore</code>
+    </td>
+    <td>单独 clone 后在空环境能装能跑</td>
+  </tr>
+  <tr>
+    <td>同名分层</td>
+    <td>同一职责在不同语言里叫同一个名字（<code>auth</code> 就是 <code>auth</code>，不叫 <code>login</code>）</td>
+    <td>新人从 web 转到 server 不需要重学目录</td>
+  </tr>
+</table>
+
+<h2>各端目录骨架</h2>
+<div class="code">
+  <div class="ln">povgame-server/src/main/java/com/povgame/</div>
+  <div class="ln" style="padding-left: 2ch">common/ 统一返回、异常、拦截器、工具</div>
+  <div class="ln" style="padding-left: 2ch">identity/ 登录、token、租户、设备、SSO</div>
+  <div class="ln" style="padding-left: 2ch">catalog/ 产品定义与开通</div>
+  <div class="ln" style="padding-left: 2ch">game/ 房间、对局、战绩、WS</div>
+  <div class="ln" style="padding-left: 2ch">office/ 文档、版本</div>
+  <div class="ln" style="padding-left: 2ch">tool/ 工具编排入口</div>
+  <div class="ln" style="padding-left: 2ch">ai/ AI 会话编排（调 agent）</div>
+  <div class="ln" style="padding-left: 2ch">config/ Spring 配置</div>
+  <div class="ln">povgame-web/src/</div>
+  <div class="ln" style="padding-left: 2ch">api/ 请求层（唯一出口）</div>
+  <div class="ln" style="padding-left: 2ch">ui/ 手写基础组件</div>
+  <div class="ln" style="padding-left: 2ch">pages/ 页面</div>
+  <div class="ln" style="padding-left: 2ch">store/ 全局状态（少量）</div>
+  <div class="ln" style="padding-left: 2ch">styles/ 变量与全局样式</div>
+  <div class="ln">povgame-cloud/internal/</div>
+  <div class="ln" style="padding-left: 2ch">handler/ router/ service/ repo/ storage/ middleware/</div>
+  <div class="ln">povgame-agent/app/</div>
+  <div class="ln" style="padding-left: 2ch">api/ graph/ rag/ llm/ store/</div>
+  <div class="ln">povgame-desktop/src-tauri/ 壳（Rust：窗口、托盘、目录监听）</div>
+  <div class="ln">povgame-desktop/src/ 界面（React）</div>
+  <div class="ln">povgame-android/app/src/main/java/…/ ui/ data/ ws/</div>
+</div>
+
+<h2>分层职责（后端，不许越级）</h2>
+<table>
+  <tr>
+    <th>层</th>
+    <th>只做</th>
+    <th>绝不做</th>
+  </tr>
+  <tr>
+    <td>Controller</td>
+    <td>接参、参数校验、调 Service、返回 <code>R&lt;T&gt;</code></td>
+    <td>写 SQL、写事务、写业务分支</td>
+  </tr>
+  <tr>
+    <td>Service</td>
+    <td>业务规则、事务边界、编排多个 Mapper</td>
+    <td>拼 HTTP 响应、直接读 <code>HttpServletRequest</code></td>
+  </tr>
+  <tr>
+    <td>Mapper</td>
+    <td>单表或简单联表的 SQL</td>
+    <td>业务判断、跨包调用</td>
+  </tr>
+  <tr>
+    <td>Entity / DTO / VO</td>
+    <td>Entity 对应表；DTO 接参；VO 出参</td>
+    <td>拿 Entity 直接当出参（会把 <code>deleted</code>、内部字段漏出去）</td>
+  </tr>
+</table>
+
+<h2>命名速查</h2>
+<table>
+  <tr>
+    <th>对象</th>
+    <th>规则</th>
+    <th>示例</th>
+  </tr>
+  <tr>
+    <td>Java 包</td>
+    <td>全小写，按业务分</td>
+    <td><code>com.povgame.game.room</code></td>
+  </tr>
+  <tr>
+    <td>Java 类</td>
+    <td>大驼峰，后缀表达职责</td>
+    <td><code>RoomService</code> · <code>RoomMapper</code> · <code>RoomVO</code></td>
+  </tr>
+  <tr>
+    <td>数据库表</td>
+    <td><code>t_</code> 前缀 + 下划线复数语义</td>
+    <td><code>t_room</code> · <code>t_move</code></td>
+  </tr>
+  <tr>
+    <td>数据库索引</td>
+    <td><code>idx_</code> / <code>uk_</code> + 表 + 列</td>
+    <td><code>uk_room_seq(room_id, seq)</code></td>
+  </tr>
+  <tr>
+    <td>REST 路径</td>
+    <td>复数、连字符、小写</td>
+    <td><code>/api/v1/file-versions</code></td>
+  </tr>
+  <tr>
+    <td>前端组件</td>
+    <td><code>ui-</code> 前缀（本项目的基础组件）</td>
+    <td><code>ui-search</code> · <code>ui-sider</code></td>
+  </tr>
+  <tr>
+    <td>环境变量</td>
+    <td>大写下划线</td>
+    <td><code>JWT_PRIVATE_KEY</code> · <code>MINIO_SECRET_KEY</code></td>
+  </tr>
+  <tr>
+    <td>分支</td>
+    <td><code>feat/</code> <code>fix/</code> <code>chore/</code> + 简描述</td>
+    <td><code>feat/room-ws</code></td>
+  </tr>
+</table>
+
+<h2>日志与可观测</h2>
+<table>
+  <tr>
+    <th>项</th>
+    <th>约定</th>
+  </tr>
+  <tr>
+    <td>格式</td>
+    <td>一行一条：时间 · 级别 · 方法 · 路径 · userId · 耗时 · code · traceId</td>
+  </tr>
+  <tr>
+    <td>级别</td>
+    <td>业务拒绝用 <code>WARN</code>（不刷 ERROR），系统故障用 <code>ERROR</code> 并带堆栈</td>
+  </tr>
+  <tr>
+    <td>禁止</td>
+    <td>不打 token、密码、文件字节、完整请求体</td>
+  </tr>
+  <tr>
+    <td>定位</td>
+    <td>用户报障时只要 <code>traceId</code>，能串起网关 → 服务 → 库</td>
+  </tr>
+</table>
+
+<h2>新增一个仓库</h2>
+<p>12 个仓库是并列关系，不是主从。多一个仓库，就是把"某块活"从现有仓库里独立出来——动作固定：</p>
+<ol>
+  <li><b>先定契约</b>：接口路径、返回包、错误码定稿。跨仓库改动要提交两次，契约不定，后面每次改都是两处改。</li>
+  <li><b>清掉跨目录引用</b>：<code>grep -rn "\.\./povgame-"</code> 必须为空，否则拆开就编译不过。</li>
+  <li><b>补齐独立文件</b>：构建文件、<code>.gitignore</code>、README（怎么装、怎么跑、怎么打包）。</li>
+  <li>
+    <b>单独验证</b>：clone 到空目录，装依赖、起服务、跑一条主链路。<b>这一步专门抓"本地能跑、单独 clone 不能跑"</b
+    >——通常是某个配置被隐式共享了（tsconfig 的 <code>extends</code>、maven 父 pom、npm workspace）。
+  </li>
+  <li><b>登记</b>：仓库表、依赖表、端口表、打包矩阵四处都要补，缺一处以后就靠猜。</li>
+</ol>
+<div class="note">
+  提交动作由维护者本人执行（<code>git init</code>、首次提交、远端地址）。助手不代做任何 git 写操作。
+</div>
+
+<h2>README 必须写什么</h2>
+<table>
+  <tr>
+    <th>内容</th>
+    <th>为什么必须在仓库里写</th>
+  </tr>
+  <tr>
+    <td>依赖的环境与版本</td>
+    <td>版本与本机不一致时，装不上就是装不上</td>
+  </tr>
+  <tr>
+    <td>怎么装、怎么启动、怎么打包</td>
+    <td>这是"这个仓库自己能干什么"，不属于跨仓库约定</td>
+  </tr>
+  <tr>
+    <td>它依赖哪些服务、端口</td>
+    <td>启动顺序需要它</td>
+  </tr>
+  <tr>
+    <td>本仓库特有的坑</td>
+    <td>踩过的坑写在最近的地方，别沉到总文档里</td>
+  </tr>
+</table>
+<p>
+  跨仓库的东西（谁依赖谁、契约、发布顺序）不写在各仓库
+  README，写在<strong>本站</strong>。一件事只有一个地方说，改的时候才不会漏。
+</p>

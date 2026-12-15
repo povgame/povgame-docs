@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 450" width="1120" height="450" role="img" aria-label="下载：302 到对象存储">
+  <title>下载：302 到对象存储</title>
+  <style>
+    text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif; }
+    .bg { fill:#ffffff; }
+    .box { fill:#f6f7f9; stroke:#dcdfe4; stroke-width:1; }
+    .box-hi { fill:#ffffff; stroke:#c3c9d2; stroke-width:1; }
+    .chip { fill:#ffffff; stroke:#dcdfe4; stroke-width:1; }
+    .t { fill:#1f2328; font-size:18px; font-weight:600; }
+    .t-sm { fill:#1f2328; font-size:15.5px; font-weight:600; }
+    .s { fill:#5b6270; font-size:14.5px; }
+    .s-xs { fill:#828a96; font-size:13px; }
+    .mono { font-family:'SF Mono', Menlo, Consolas, monospace; fill:#5b6270; font-size:13.5px; }
+    .arr { stroke:#9aa1ab; stroke-width:1.4; fill:none; }
+    .arr-hi { stroke:#5b6270; stroke-width:1.6; fill:none; }
+    .lbl { fill:#68707d; font-size:13.5px; }
+    .tag { fill:#fff; stroke:#dcdfe4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="1120" height="450"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa1ab"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6270"/>
+    </marker>
+  </defs>
+<rect class="box" x="30" y="60" width="240" height="112" rx="10"/><text class="t-sm" x="48" y="87">客户端</text><text class="s" x="48" y="112">GET /files/{id}/download</text><text class="s" x="48" y="134">带 Authorization</text><path class="arr" d="M270,116 L310,116" marker-end="url(#a)"/><text class="s-xs" x="290" y="106" text-anchor="middle">请求</text><rect class="box-hi" x="310" y="60" width="240" height="112" rx="10"/><text class="t-sm" x="328" y="87">cloud（Go）</text><text class="s" x="328" y="112">校验 token + 归属</text><text class="s" x="328" y="134">是不是你租户的文件</text><path class="arr" d="M550,116 L590,116" marker-end="url(#a)"/><text class="s-xs" x="570" y="106" text-anchor="middle">302</text><rect class="box-hi" x="590" y="60" width="240" height="112" rx="10"/><text class="t-sm" x="608" y="87">预签名 URL</text><text class="s" x="608" y="112">15 分钟有效</text><text class="s" x="608" y="134">只对这一条 key 生效</text><path class="arr" d="M830,116 L870,116" marker-end="url(#a)"/><text class="s-xs" x="850" y="106" text-anchor="middle">直取</text><rect class="box" x="870" y="60" width="240" height="112" rx="10"/><text class="t-sm" x="888" y="87">MinIO / OSS</text><text class="s" x="888" y="112">直出字节</text><text class="s" x="888" y="134">请求不再回到 cloud</text><text class="s" x="30" y="220" text-anchor="start">cloud 只回一个 302 Location，浏览器/客户端自己去取字节——大文件下载不占 cloud 带宽，也不进它的业务日志。</text><rect class="box" x="30" y="252" width="520" height="92" rx="10"/><text class="t-sm" x="48" y="279">上传同理</text><text class="s" x="48" y="304">先要预签名 PUT，再直传对象存储</text><text class="s" x="48" y="326">秒传：对象已存在就跳过上传，配额按逻辑大小扣</text><rect class="box" x="590" y="252" width="500" height="92" rx="10"/><text class="t-sm" x="608" y="279">权限边界</text><text class="s" x="608" y="304">预签名只签 key + 方法 + 有效期，不含人</text><text class="s" x="608" y="326">所以「谁能拿 URL」必须在 cloud 里判</text><text class="s" x="30" y="396" text-anchor="start">换存储只改 cloud 的适配层：S3 协议一套代码，MinIO 与 OSS 只是 endpoint 与凭证不同。</text></svg>

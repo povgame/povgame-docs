@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 544" width="1120" height="544" role="img" aria-label="租户五检：token、请求头、一致性、成员表、请求上下文">
+  <title>租户五检</title>
+  <style>
+    text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif; }
+    .bg { fill:#ffffff; }
+    .box { fill:#f6f7f9; stroke:#dcdfe4; stroke-width:1; }
+    .box-hi { fill:#ffffff; stroke:#c3c9d2; stroke-width:1; }
+    .chip { fill:#ffffff; stroke:#dcdfe4; stroke-width:1; }
+    .t { fill:#1f2328; font-size:18px; font-weight:600; }
+    .t-sm { fill:#1f2328; font-size:15.5px; font-weight:600; }
+    .s { fill:#5b6270; font-size:14.5px; }
+    .s-xs { fill:#828a96; font-size:13px; }
+    .mono { font-family:'SF Mono', Menlo, Consolas, monospace; fill:#5b6270; font-size:13.5px; }
+    .arr { stroke:#9aa1ab; stroke-width:1.4; fill:none; }
+    .arr-hi { stroke:#5b6270; stroke-width:1.6; fill:none; }
+    .lbl { fill:#68707d; font-size:13.5px; }
+    .tag { fill:#fff; stroke:#dcdfe4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="1120" height="544"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa1ab"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6270"/>
+    </marker>
+  </defs>
+<rect class="box" x="30" y="30" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="57" text-anchor="start">① token 里的 tenantId</text><text class="s" x="48" y="80" text-anchor="start">登录时选中的那个租户，签发后不可改</text><path class="arr" d="M390,96 L390,116" marker-end="url(#a)"/><rect class="box" x="30" y="116" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="143" text-anchor="start">② 请求头 X-Tenant-Id</text><text class="s" x="48" y="166" text-anchor="start">前端显式声明「这次操作在哪个租户下」</text><path class="arr" d="M390,182 L390,202" marker-end="url(#a)"/><rect class="box-hi" x="30" y="202" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="229" text-anchor="start">③ 两者必须一致</text><text class="s" x="48" y="252" text-anchor="start">不一致直接 20005，防止拿 A 的票进 B</text><path class="arr" d="M390,268 L390,288" marker-end="url(#a)"/><rect class="box" x="30" y="288" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="315" text-anchor="start">④ 查 t_tenant_member</text><text class="s" x="48" y="338" text-anchor="start">确认是成员，且角色够这个接口用</text><path class="arr" d="M390,354 L390,374" marker-end="url(#a)"/><rect class="box" x="30" y="374" width="720" height="66" rx="10"/><text class="t-sm" x="48" y="401" text-anchor="start">⑤ 写入请求上下文</text><text class="s" x="48" y="424" text-anchor="start">Service 只从上下文取 tenantId，不从参数读</text><path class="arr" d="M750,63 L766,63"/><path class="arr" d="M750,149 L766,149"/><path class="arr" d="M750,235 L766,235"/><path class="arr" d="M750,321 L766,321"/><path class="arr" d="M750,407 L766,407"/><path class="arr" d="M766,63 L766,407"/><path class="arr" d="M766,235 L790,235" marker-end="url(#a)"/><rect class="box" x="790" y="185" width="300" height="100" rx="10"/><text class="t-sm" x="808" y="212">任一道不过</text><text class="s" x="808" y="237">→ 20005</text><text class="s" x="808" y="259">不落库、不记业务日志</text><text class="s" x="24" y="486" text-anchor="start">多租户最容易出的洞：Service 里写 @RequestParam tenantId。参数是客户端给的，上下文是网关验过的。</text><text class="s" x="24" y="518" text-anchor="start">SQL 侧再兜一层：所有业务表带 tenant_id，Mapper 的查询条件必须显式带上它。</text></svg>

@@ -1,0 +1,131 @@
+.pgsearch {
+  position: relative;
+  width: 100%;
+}
+.pgsearch-box {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    background 0.15s;
+}
+.pgsearch-box.on {
+  border-color: var(--ac);
+  background: var(--bg);
+  box-shadow: 0 0 0 3px var(--ac-soft);
+}
+.pgsearch-box::before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  opacity: 0.45;
+  background: no-repeat center/13px
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%23888' d='M11.7 10.3a5.5 5.5 0 1 0-1.4 1.4l3.3 3.3 1.4-1.4-3.3-3.3ZM6.5 10a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z'/></svg>");
+}
+.pgsearch-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13.5px;
+}
+.pgsearch-input::placeholder {
+  color: var(--fg-3);
+}
+
+.pgsearch-panel {
+  position: absolute;
+  z-index: 50;
+  top: 46px;
+  left: 0;
+  right: 0;
+  max-height: 440px;
+  overflow: auto;
+  border: 1px solid var(--bd);
+  border-radius: 9px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.pgsearch-list {
+  padding: 4px;
+}
+.sr {
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sr.on {
+  background: var(--bg-soft2);
+}
+.sr-top {
+  font-size: 12.5px;
+  color: var(--fg-2);
+  margin-bottom: 2px;
+}
+.sr-top b {
+  color: var(--fg);
+  font-weight: 600;
+}
+.sr-sep {
+  color: var(--fg-3);
+  margin: 0 6px;
+}
+.sr-x {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.sr-x mark,
+.sr-top mark {
+  background: var(--mark);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.sr-empty {
+  padding: 14px 14px 10px;
+}
+.sr-empty-h {
+  font-size: 13px;
+  color: var(--fg);
+  font-weight: 600;
+  word-break: break-all;
+}
+.sr-empty-s {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--fg-3);
+}
+.sr-group {
+  padding: 12px 14px 2px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.pgsearch-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 12px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--bd);
+  background: var(--bg);
+  font-size: 11.5px;
+  color: var(--fg-3);
+}
+.pgsearch-count {
+  margin-left: auto;
+}

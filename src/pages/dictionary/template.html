@@ -1,0 +1,749 @@
+<h1>数据字典</h1>
+<p class="lede">
+  「数据设计」讲规矩，「数据字典」给字段。凡是六端都要读写的公共基础表，这里连列名、类型、枚举值一起钉死——照这一页建表，两个仓库的代码才对得上。
+</p>
+
+<h2>这一页的范围</h2>
+<table class="wrap">
+  <tr>
+    <th>表</th>
+    <th>在哪一页</th>
+    <th>为什么这么分</th>
+  </tr>
+  <tr>
+    <td>身份、产品目录、文件、AI 的公共表</td>
+    <td>这一页，逐列写清</td>
+    <td>跨仓库、跨端共享，字段名一改就是六端一起改</td>
+  </tr>
+  <tr>
+    <td>通用字段、迁移规则、三库边界</td>
+    <td>「数据设计」</td>
+    <td>那是"所有表都遵守的规矩"，与具体列无关</td>
+  </tr>
+  <tr>
+    <td>对局、文档等产品自有的表</td>
+    <td>各产品自己的仓库</td>
+    <td> 属于某个产品的玩法，改了不影响别的产品；只需遵守通用字段与命名规则（见「数据设计」「仓库、目录与命名」） </td>
+  </tr>
+</table>
+
+<h2>读表前先记住四条</h2>
+<table class="wrap">
+  <tr>
+    <th>约定</th>
+    <th>规则</th>
+  </tr>
+  <tr>
+    <td>通用字段不重复列</td>
+    <td>
+      <code>id</code>、<code>tenant_id</code>、<code>created_at</code>、<code>updated_at</code>、
+      <code>created_by</code>、<code>updated_by</code>、<code>deleted</code> 见「数据设计」，下面只列业务列
+    </td>
+  </tr>
+  <tr>
+    <td>枚举用字符串，不用数字</td>
+    <td>
+      <code>varchar(16)</code> 存 <code>active</code> / <code>disabled</code>，不存 1 / 0：库里能读懂，加值时不用改注释
+    </td>
+  </tr>
+  <tr>
+    <td>时间统一 <code>datetime(3)</code></td>
+    <td>毫秒精度，接口层转 ISO 8601 带时区；不用时间戳整数</td>
+  </tr>
+  <tr>
+    <td>ID 一律 <code>bigint</code></td>
+    <td
+      >对外输出字符串；<code>t_file</code> 的 <code>file_id</code> 等外键列同类型，不许一张表 bigint 一张表 varchar</td
+    >
+  </tr>
+</table>
+
+<h2>身份：七张表</h2>
+<p>库：<code>povgame</code>，Flyway 管理。包：<code>identity</code>。</p>
+
+<h2><code>t_user</code>：账号</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>login_name</code></td>
+    <td><code>varchar(20)</code></td>
+    <td>否</td>
+    <td>4~20 位字母数字下划线；<code>uk_login_name</code> 唯一，collation 为 <code>ai_ci</code> 即不区分大小写</td>
+  </tr>
+  <tr>
+    <td><code>password_hash</code></td>
+    <td><code>varchar(60)</code></td>
+    <td>否</td>
+    <td>BCrypt(10) 定长 60；任何接口都不回显</td>
+  </tr>
+  <tr>
+    <td><code>nickname</code></td>
+    <td><code>varchar(20)</code></td>
+    <td>否</td>
+    <td>缺省取 <code>login_name</code></td>
+  </tr>
+  <tr>
+    <td><code>phone</code></td>
+    <td><code>varchar(20)</code></td>
+    <td>是</td>
+    <td><code>uk_phone</code> 唯一；一期只存不用，没有短信通道就不做验证码（见「登录体系」）</td>
+  </tr>
+  <tr>
+    <td><code>avatar_file_id</code></td>
+    <td><code>bigint</code></td>
+    <td>是</td>
+    <td>指向 <code>t_file</code>，只存 ID 不存 URL；URL 现签现用（见「文件与存储」）</td>
+  </tr>
+  <tr>
+    <td><code>status</code></td>
+    <td><code>varchar(16)</code></td>
+    <td>否</td>
+    <td><code>active</code> / <code>disabled</code>；<code>disabled</code> 由每次业务请求读库拦下，不靠 token 过期</td>
+  </tr>
+  <tr>
+    <td><code>platform_role</code></td>
+    <td><code>varchar(16)</code></td>
+    <td>否</td>
+    <td>
+      <code>none</code> / <code>platform_admin</code>，默认
+      <code>none</code>；只决定"能不能改产品定义"（管理台），与租户内 owner 完全无关，不许用布尔 <code>is_*</code> 命名
+    </td>
+  </tr>
+  <tr>
+    <td><code>last_login_at</code></td>
+    <td><code>datetime(3)</code></td>
+    <td>是</td>
+    <td>最近一次成功登录；异常登录排查用</td>
+  </tr>
+</table>
+
+<h2><code>t_tenant</code>：租户</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>name</code></td>
+    <td><code>varchar(50)</code></td>
+    <td>否</td>
+    <td>个人租户缺省 <code>{nickname} 的个人空间</code></td>
+  </tr>
+  <tr>
+    <td><code>type</code></td>
+    <td><code>varchar(16)</code></td>
+    <td>否</td>
+    <td><code>personal</code> / <code>team</code>；注册时建的就是 <code>personal</code></td>
+  </tr>
+  <tr>
+    <td><code>code</code></td>
+    <td><code>char(6)</code></td>
+    <td>否</td>
+    <td>6 位大写字母数字，<code>uk_tenant_code</code>；撞了重试 3 次后报错，不静默改成 7 位</td>
+  </tr>
+  <tr>
+    <td><code>owner_user_id</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td>冗余一份所有者，转让时与本表、<code>t_tenant_member</code> 同事务改</td>
+  </tr>
+</table>
+
+<h2><code>t_tenant_member</code>：成员关系</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>tenant_id</code> / <code>user_id</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td><code>uk_tenant_user(tenant_id, user_id)</code>；重复加入返回当前记录（幂等）</td>
+  </tr>
+  <tr>
+    <td><code>member_role</code></td>
+    <td><code>varchar(16)</code></td>
+    <td>否</td>
+    <td><code>owner</code> / <code>admin</code> / <code>member</code>；一个租户只有一个 <code>owner</code></td>
+  </tr>
+  <tr>
+    <td><code>joined_at</code></td>
+    <td><code>datetime(3)</code></td>
+    <td>否</td>
+    <td>加入时间，成员列表按它排序</td>
+  </tr>
+</table>
+
+<h2
+  ><code>t_device</code
+  >、<code>t_refresh_token</code>、<code>t_sso_ticket</code>、<code>t_login_log</code>：四张配套表</h2
+>
+<table class="wrap">
+  <tr>
+    <th>表</th>
+    <th>关键列</th>
+    <th>要点</th>
+  </tr>
+  <tr>
+    <td><code>t_device</code></td>
+    <td>
+      <code>user_id</code>、<code>device_id</code> <code>varchar(64)</code>、<code>platform</code>、
+      <code>name</code>、<code>last_active_at</code>
+    </td>
+    <td><code>uk_user_device(user_id, device_id)</code>；<code>device_id</code> 由客户端生成并持久化</td>
+  </tr>
+  <tr>
+    <td><code>t_refresh_token</code></td>
+    <td>
+      <code>user_id</code>、<code>device_id</code>、<code>token_hash</code> <code>char(64)</code>、
+      <code>expires_at</code>、<code>revoked</code> <code>tinyint</code>、<code>platform</code>
+    </td>
+    <td>只存 SHA-256 哈希；轮换时旧的置 <code>revoked=1</code>，不删行（要能查"谁在什么时候登的"）</td>
+  </tr>
+  <tr>
+    <td><code>t_sso_ticket</code></td>
+    <td>
+      <code>ticket_hash</code> <code>char(64)</code>、<code>user_id</code>、<code>tenant_id</code>、
+      <code>platform</code>、<code>used</code>、<code>expires_at</code>
+    </td>
+    <td>30 秒 + 一次性；判定看 <code>used</code> 与 <code>expires_at</code> 两个条件，缺一不可</td>
+  </tr>
+  <tr>
+    <td><code>t_login_log</code></td>
+    <td>
+      <code>user_id</code>（可空）、<code>login_name</code>、<code>ip</code> <code>varchar(45)</code>、
+      <code>platform</code>、<code>result</code>
+    </td>
+    <td>
+      <code>result</code> ∈ <code>success</code> / <code>bad_credential</code> / <code>locked</code>；流水表不加
+      <code>deleted</code>、<code>updated_at</code>
+    </td>
+  </tr>
+</table>
+<p>
+  <code>t_login_log.user_id</code> 允许为空是刻意的：撞库时用户名可能根本不存在，日志仍要留证据。此时
+  <code>login_name</code> 记原样输入。
+</p>
+
+<h2>产品目录：两张表</h2>
+<p>库：<code>povgame</code>。包：<code>catalog</code>。产品<b>定义</b>在平台，产品<b>开通</b>在租户，两件事两张表。</p>
+
+<h2><code>t_product</code>：平台级定义</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>product_key</code></td>
+    <td><code>varchar(32)</code></td>
+    <td>否</td>
+    <td
+      ><code>uk_product_key</code>；取值 <code>game</code> / <code>office</code> / <code>ai</code> /
+      <code>git</code>，与 URL 前缀、目录名同字</td
+    >
+  </tr>
+  <tr>
+    <td><code>name</code></td>
+    <td><code>varchar(50)</code></td>
+    <td>否</td>
+    <td>展示名；改名不改 <code>product_key</code></td>
+  </tr>
+  <tr>
+    <td><code>status</code></td>
+    <td><code>varchar(16)</code></td>
+    <td>否</td>
+    <td><code>on</code> / <code>off</code>：平台级上下线，<code>off</code> 时谁都不能用，不看租户</td>
+  </tr>
+  <tr>
+    <td><code>default_enabled</code></td>
+    <td><code>tinyint</code></td>
+    <td>否</td>
+    <td>1 表示注册时自动开通；这是"默认"，不是"强制"</td>
+  </tr>
+  <tr>
+    <td><code>sort_order</code></td>
+    <td><code>int</code></td>
+    <td>否</td>
+    <td>入口排序，只影响展示</td>
+  </tr>
+</table>
+
+<h2><code>t_product_subscription</code>：租户级开通</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>tenant_id</code> + <code>product_key</code></td>
+    <td><code>bigint</code> + <code>varchar(32)</code></td>
+    <td>否</td>
+    <td><code>uk_tenant_product</code> 唯一：一个租户对同一个产品只有一行</td>
+  </tr>
+  <tr>
+    <td><code>status</code></td>
+    <td><code>varchar(16)</code></td>
+    <td>否</td>
+    <td><code>active</code> / <code>disabled</code>；<code>disabled</code> 时该产品的接口返回 <code>20006</code></td>
+  </tr>
+  <tr>
+    <td><code>enabled_at</code></td>
+    <td><code>datetime(3)</code></td>
+    <td>是</td>
+    <td>最近一次开通时间；停用不清空，重新开通时更新</td>
+  </tr>
+</table>
+<div class="note">
+  只存"开通了的行"，不存"没开通"的行：停用是
+  <code>status</code> 改值，不是删行。删除行会让"什么时候停用的"这段历史消失，而停用动作是要进审计的。
+</div>
+
+<h2>文件：四张表（<code>povgame_cloud</code>）</h2>
+<p>Go 侧自己迁移。字节在 MinIO，库里只有元数据与关系。</p>
+
+<h2><code>t_dir</code>：目录</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>parent_id</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td>根目录固定 0；<code>uk_dir_name(tenant_id, parent_id, name)</code> 保证同目录不重名</td>
+  </tr>
+  <tr>
+    <td><code>name</code></td>
+    <td><code>varchar(255)</code></td>
+    <td>否</td>
+    <td>单段名字，不含斜杠</td>
+  </tr>
+  <tr>
+    <td><code>path</code></td>
+    <td><code>varchar(1024)</code></td>
+    <td>否</td>
+    <td>物化路径 <code>/照片/2026</code>；移动目录时重建整棵子树，不做递归 SQL</td>
+  </tr>
+</table>
+
+<h2><code>t_file</code>：文件</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>dir_id</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td>与 <code>t_dir</code> 同构，根为 0；<code>uk_file_name(tenant_id, dir_id, name)</code></td>
+  </tr>
+  <tr>
+    <td><code>object_key</code></td>
+    <td><code>varchar(512)</code></td>
+    <td>否</td>
+    <td>
+      <code>uk_object_key</code>；格式见「文件与存储」：
+      <code>tenant/{tenantId}/user/{userId}/{yyyy}/{MM}/{uuid}.{ext}</code>
+    </td>
+  </tr>
+  <tr>
+    <td><code>size</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td>字节数；配额按它累加</td>
+  </tr>
+  <tr>
+    <td><code>mime</code></td>
+    <td><code>varchar(128)</code></td>
+    <td>否</td>
+    <td>以魔数探测结果为准，不信上传时声明的 <code>Content-Type</code></td>
+  </tr>
+  <tr>
+    <td><code>sha256</code></td>
+    <td><code>char(64)</code></td>
+    <td>否</td>
+    <td>秒传与去重依据；<code>idx_sha256(tenant_id, sha256)</code> 非唯一（同内容可多份）</td>
+  </tr>
+  <tr>
+    <td><code>status</code> / <code>version</code></td>
+    <td><code>varchar(16)</code> / <code>int</code></td>
+    <td>否</td>
+    <td>
+      <code>pending</code> / <code>ready</code> / <code>failed</code>；<code>version</code> 从 1 起，覆盖上传时
+      +1，旧版本保留最近 <b>5</b> 个
+    </td>
+  </tr>
+</table>
+<p>
+  <code>status</code> 不是装饰：分片上传没 <code>/complete</code> 之前是
+  <code>pending</code>，此时列表要能显示"上传中"、下载请求必须拒（<code>30005</code>），配额不能算进已用。
+</p>
+
+<h2><code>t_file_version</code>：历史版本</h2>
+<p>
+  覆盖上传时 <code>t_file.version</code> 自增、<code>object_key</code> 换成新
+  uuid，旧对象不会自己留在库里——没有这张表就查不回旧版本，<code>GET /files/{fileId}/versions</code> 也点不开。保留最近 5
+  个，超出的物理删对象再删行。
+</p>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>file_id</code> / <code>version</code></td>
+    <td><code>bigint</code> / <code>int</code></td>
+    <td>否</td>
+    <td><code>uk_file_version(file_id, version)</code>，一个文件一个版本一行</td>
+  </tr>
+  <tr>
+    <td><code>object_key</code></td>
+    <td><code>varchar(512)</code></td>
+    <td>否</td>
+    <td>该版本的对象 key，与上传时落 MinIO 的 key 完全一致</td>
+  </tr>
+  <tr>
+    <td><code>size</code> / <code>sha256</code></td>
+    <td><code>bigint</code> / <code>char(64)</code></td>
+    <td>否</td>
+    <td>按版本快照存，不跟着 <code>t_file</code> 变</td>
+  </tr>
+</table>
+<p>
+  只在"覆盖上传"时写：新版本写一行、旧的留一行；首次上传不写 <code>v1</code>，<code>t_file</code>
+  本身就是当前版本。这条规则不写清，一定会出现"v1 有两条"或"当前版本在版本列表里重复"。
+</p>
+
+<h2><code>t_share</code>：分享</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>file_id</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td>被分享的文件；分享跟随文件删除失效</td>
+  </tr>
+  <tr>
+    <td><code>token</code></td>
+    <td><code>char(32)</code></td>
+    <td>否</td>
+    <td><code>uk_share_token</code>；随机串而非自增 ID，防遍历</td>
+  </tr>
+  <tr>
+    <td><code>password_hash</code></td>
+    <td><code>varchar(60)</code></td>
+    <td>是</td>
+    <td>可空；有值则访问前校验，连错三次锁该 token 15 分钟</td>
+  </tr>
+  <tr>
+    <td><code>expire_at</code></td>
+    <td><code>datetime(3)</code></td>
+    <td>是</td>
+    <td>空表示永久有效</td>
+  </tr>
+  <tr>
+    <td><code>download_count</code></td>
+    <td><code>int</code></td>
+    <td>否</td>
+    <td>缺省 0；删除分享置 <code>deleted=1</code>，链接立即失效</td>
+  </tr>
+</table>
+
+<h2><code>t_quota</code>：存储配额</h2>
+<table class="wrap">
+  <tr>
+    <th>列</th>
+    <th>类型</th>
+    <th>空</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>tenant_id</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td><code>uk_quota_tenant</code>；一个租户一行，建租户时初始化</td>
+  </tr>
+  <tr>
+    <td><code>total_bytes</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td>上限；一期个人租户按 <code>10 GiB</code> 起，团队按 <code>50 GiB</code> 起，值可调不改表</td>
+  </tr>
+  <tr>
+    <td><code>used_bytes</code></td>
+    <td><code>bigint</code></td>
+    <td>否</td>
+    <td>按逻辑大小（<code>t_file.size</code>）累加，不算副本与临时分片</td>
+  </tr>
+  <tr>
+    <td><code>file_count</code></td>
+    <td><code>int</code></td>
+    <td>否</td>
+    <td>文件数上限的另一道闸；与字节数任一超限都返回 <code>30003</code></td>
+  </tr>
+</table>
+<div class="note">
+  AI 的 token 额度<b>不在</b>这张表：<code>t_quota</code> 归 cloud，AI 额度归 agent。跨库读是被禁止的，两边的数由
+  <code>GET /api/v1/tenants/{tenantId}/quota</code> 在 server 层聚合成一个视图返回。
+</div>
+
+<h2>AI：六张表（<code>povgame_agent</code>）</h2>
+<table class="wrap">
+  <tr>
+    <th>表</th>
+    <th>列</th>
+    <th>类型</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td rowspan="3"><code>t_kb</code></td>
+    <td><code>name</code></td>
+    <td><code>varchar(50)</code></td>
+    <td>知识库名，租户内可重名</td>
+  </tr>
+  <tr>
+    <td><code>embedding_model</code></td>
+    <td><code>varchar(64)</code></td>
+    <td>与 <code>dim</code> 一起在建库时定死</td>
+  </tr>
+  <tr>
+    <td><code>dim</code></td>
+    <td><code>int</code></td>
+    <td>换模型必须新建知识库，不允许同库混两种维度</td>
+  </tr>
+  <tr>
+    <td rowspan="3"><code>t_kb_doc</code></td>
+    <td><code>kb_id</code> / <code>file_id</code></td>
+    <td><code>bigint</code></td>
+    <td>只存 <code>file_id</code>，不存路径也不存字节</td>
+  </tr>
+  <tr>
+    <td><code>status</code></td>
+    <td><code>varchar(16)</code></td>
+    <td><code>pending</code> / <code>parsing</code> / <code>indexed</code> / <code>failed</code></td>
+  </tr>
+  <tr>
+    <td><code>error</code></td>
+    <td><code>varchar(255)</code></td>
+    <td>失败原因，给人看的一句话；堆栈进日志</td>
+  </tr>
+  <tr>
+    <td rowspan="3"><code>t_chunk</code></td>
+    <td><code>doc_id</code> / <code>seq</code></td>
+    <td><code>bigint</code> / <code>int</code></td>
+    <td><code>uk_chunk_seq(doc_id, seq)</code>：重跑切块不重复插入</td>
+  </tr>
+  <tr>
+    <td><code>text</code></td>
+    <td><code>text</code></td>
+    <td>切好的原文，回显引用时直接取它</td>
+  </tr>
+  <tr>
+    <td><code>vector</code></td>
+    <td><code>blob</code></td>
+    <td>float32 小端数组；检索在进程内做余弦，暂不引向量库</td>
+  </tr>
+  <tr>
+    <td><code>t_session</code></td>
+    <td><code>title</code> / <code>kb_id</code> / <code>last_message_at</code></td>
+    <td><code>varchar</code> / <code>bigint</code> / <code>datetime(3)</code></td>
+    <td><code>kb_id</code> 可空（不挂知识库的普通对话）；会话不跨租户共享</td>
+  </tr>
+  <tr>
+    <td rowspan="3"><code>t_message</code></td>
+    <td><code>session_id</code> / <code>seq</code></td>
+    <td><code>bigint</code> / <code>int</code></td>
+    <td><code>uk_message_seq(session_id, seq)</code>：流式重连补发靠它定位</td>
+  </tr>
+  <tr>
+    <td><code>role</code></td>
+    <td><code>varchar(16)</code></td>
+    <td><code>user</code> / <code>assistant</code> / <code>system</code>；<code>tool</code> 一期不做</td>
+  </tr>
+  <tr>
+    <td><code>content</code></td>
+    <td><code>mediumtext</code></td>
+    <td>原文；超长截断后另存文件的不做，一期直接存</td>
+  </tr>
+  <tr>
+    <td rowspan="5"><code>t_usage</code></td>
+    <td><code>metric</code></td>
+    <td><code>varchar(32)</code></td>
+    <td>
+      <code>chat_prompt_tokens</code> / <code>chat_completion_tokens</code> / <code>embedding_tokens</code> /
+      <code>cost_micro</code> / <code>latency_ms</code>；一次调用按需记多行，不字段大杂烩
+    </td>
+  </tr>
+  <tr>
+    <td><code>amount</code> / <code>scene</code></td>
+    <td><code>bigint</code> / <code>varchar(32)</code></td>
+    <td>
+      <code>amount</code> 按 metric 解释：token 数、微元（<code>cost_micro</code>，1e-6 元）、毫秒；<code>scene</code> =
+      <code>chat</code> / <code>rag</code> / <code>embedding</code> / <code>classify</code> / <code>style</code>
+    </td>
+  </tr>
+  <tr>
+    <td><code>provider</code> / <code>model</code></td>
+    <td><code>varchar(32)</code> / <code>varchar(64)</code></td>
+    <td>谁答的、哪个模型；换厂商后仍能按这两列分组算钱</td>
+  </tr>
+  <tr>
+    <td><code>session_id</code></td>
+    <td><code>bigint</code></td>
+    <td>可空；用于"这个会话花了多少"</td>
+  </tr>
+  <tr>
+    <td><code>created_at</code></td>
+    <td><code>datetime(3)</code></td>
+    <td>流水表：只增不删，无 <code>deleted</code></td>
+  </tr>
+</table>
+<p>
+  额度表 <code>t_ai_quota</code>（<code>tenant_id</code>、<code>daily_tokens</code>、
+  <code>used_today</code>、<code>reset_at</code>）与 <code>t_usage</code> 同库：一个记账上限，一个记账明细，都在 agent
+  手里，别人只读接口。
+</p>
+
+<h2>枚举值总表</h2>
+<p>加一个值 = 改代码 + 改这一行 + 通知六端。宁可在这里多写一行，也不要让某个端自己猜字符串。</p>
+<table class="wrap">
+  <tr>
+    <th>表.列</th>
+    <th>取值</th>
+    <th>谁改它</th>
+  </tr>
+  <tr>
+    <td><code>t_user.status</code></td>
+    <td><code>active</code> / <code>disabled</code></td>
+    <td>平台管理动作；用户自己不能改</td>
+  </tr>
+  <tr>
+    <td><code>t_user.platform_role</code></td>
+    <td><code>none</code> / <code>platform_admin</code></td>
+    <td>只在库里改，没有接口；决定管理台能否改产品定义</td>
+  </tr>
+  <tr>
+    <td><code>t_tenant.type</code></td>
+    <td><code>personal</code> / <code>team</code></td>
+    <td>注册时定，之后不变</td>
+  </tr>
+  <tr>
+    <td><code>t_tenant_member.member_role</code></td>
+    <td><code>owner</code> / <code>admin</code> / <code>member</code></td>
+    <td>owner 或 admin（见「租户与权限」的权限矩阵）</td>
+  </tr>
+  <tr>
+    <td><code>t_product.status</code></td>
+    <td><code>on</code> / <code>off</code></td>
+    <td>平台级，运维动作</td>
+  </tr>
+  <tr>
+    <td><code>t_product_subscription.status</code></td>
+    <td><code>active</code> / <code>disabled</code></td>
+    <td>租户的 owner / admin</td>
+  </tr>
+  <tr>
+    <td><code>t_file.status</code></td>
+    <td><code>pending</code> / <code>ready</code> / <code>failed</code></td>
+    <td>cloud 自己写，客户端只读</td>
+  </tr>
+  <tr>
+    <td><code>t_kb_doc.status</code></td>
+    <td><code>pending</code> / <code>parsing</code> / <code>indexed</code> / <code>failed</code></td>
+    <td>agent 自己写</td>
+  </tr>
+  <tr>
+    <td><code>t_login_log.result</code></td>
+    <td><code>success</code> / <code>bad_credential</code> / <code>locked</code></td>
+    <td>登录链路写</td>
+  </tr>
+</table>
+
+<h2>唯一键一览</h2>
+<p>并发下的正确性靠这些键，不靠"先查一遍再插入"：查与插之间有窗口，唯一键没有。</p>
+<table class="wrap">
+  <tr>
+    <th>唯一键</th>
+    <th>挡什么</th>
+  </tr>
+  <tr>
+    <td><code>uk_login_name</code></td>
+    <td>同名注册（含大小写差异）</td>
+  </tr>
+  <tr>
+    <td><code>uk_phone</code></td>
+    <td>一个手机号绑多个账号</td>
+  </tr>
+  <tr>
+    <td><code>uk_tenant_code</code></td>
+    <td>租户短码撞车</td>
+  </tr>
+  <tr>
+    <td><code>uk_tenant_user</code></td>
+    <td>同一人重复加入同一租户</td>
+  </tr>
+  <tr>
+    <td><code>uk_user_device</code></td>
+    <td>同一设备重复登记</td>
+  </tr>
+  <tr>
+    <td><code>uk_tenant_product</code></td>
+    <td>同一租户重复开通同一产品</td>
+  </tr>
+  <tr>
+    <td><code>uk_dir_name</code> / <code>uk_file_name</code></td>
+    <td>同目录重名</td>
+  </tr>
+  <tr>
+    <td><code>uk_object_key</code></td>
+    <td>对象存储 key 重复（覆盖上传靠 <code>version</code> 换 key，不覆盖旧对象）</td>
+  </tr>
+  <tr>
+    <td><code>uk_chunk_seq</code></td>
+    <td>切块重跑时重复插入</td>
+  </tr>
+</table>
+
+<h2>建表顺序</h2>
+<p>外键逻辑上存在、物理上不建（跨库无法建，同库也省得锁表）。但<b>插入顺序</b>必须遵守：</p>
+<div class="code">
+  <div class="ln">t_user → t_tenant → t_tenant_member → t_product_subscription</div>
+  <div class="ln">t_tenant → t_tenant_member（成员必须挂已有租户）</div>
+  <div class="ln">t_quota：不在这里——首次上传时由 cloud 按需插入</div>
+  <div class="ln">t_dir → t_file → t_file_version → t_share</div>
+  <div class="ln">t_kb → t_kb_doc → t_chunk</div>
+  <div class="ln">t_session → t_message → t_usage（消息按 seq 追加）</div>
+</div>
+<p>
+  注册那条事务只有四步：用户 → 租户 → 成员 → 默认开通，一个事务（见「登录体系」）。<b>配额行不在这条事务里</b>：
+  <code>t_quota</code> 在 cloud 库，跨库写是被禁止的，所以由 cloud 在处理第一次上传时按 <code>tenant_id</code>
+  插一行（默认额度按租户类型取），之后只更新。别为了"注册时就把配额建好"去跨库——那是把三条总线的边界凿穿。
+</p>

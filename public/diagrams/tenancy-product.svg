@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 542" width="1120" height="542" role="img" aria-label="产品准入：注解 + 缓存 + 库">
+  <title>产品准入：注解 + 缓存 + 库</title>
+  <style>
+    text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif; }
+    .bg { fill:#ffffff; }
+    .box { fill:#f6f7f9; stroke:#dcdfe4; stroke-width:1; }
+    .box-hi { fill:#ffffff; stroke:#c3c9d2; stroke-width:1; }
+    .chip { fill:#ffffff; stroke:#dcdfe4; stroke-width:1; }
+    .t { fill:#1f2328; font-size:18px; font-weight:600; }
+    .t-sm { fill:#1f2328; font-size:15.5px; font-weight:600; }
+    .s { fill:#5b6270; font-size:14.5px; }
+    .s-xs { fill:#828a96; font-size:13px; }
+    .mono { font-family:'SF Mono', Menlo, Consolas, monospace; fill:#5b6270; font-size:13.5px; }
+    .arr { stroke:#9aa1ab; stroke-width:1.4; fill:none; }
+    .arr-hi { stroke:#5b6270; stroke-width:1.6; fill:none; }
+    .lbl { fill:#68707d; font-size:13.5px; }
+    .tag { fill:#fff; stroke:#dcdfe4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="1120" height="542"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa1ab"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6270"/>
+    </marker>
+  </defs>
+<rect class="box-hi" x="30" y="26" width="460" height="68" rx="10"/><text class="t-sm" x="48" y="53">@RequireProduct("gomoku")</text><text class="s-xs" x="48" y="74" text-anchor="start">接口上声明「这个接口属于哪个产品」</text><rect class="box" x="30" y="118" width="460" height="66" rx="10"/><text class="t-sm" x="48" y="145">拦截器读注解 → productCode</text><text class="s" x="48" y="170">没有注解的接口视为公共接口，不查目录</text><path class="arr" d="M260,94 L260,118" marker-end="url(#a)"/><path class="arr" d="M260,184 L260,210" marker-end="url(#a)"/><text class="lbl" x="272" y="204" text-anchor="start">查缓存</text><rect class="box-hi" x="30" y="210" width="460" height="92" rx="10"/><text class="t-sm" x="48" y="237">Redis  pov:tenant:{tenantId}:product:{code}</text><text class="s" x="48" y="262">只缓存「已开通且有效」，TTL 10 分钟</text><path class="arr" d="M490,244 L570,244" marker-end="url(#a)"/><text class="lbl" x="530" y="232" text-anchor="middle">hit</text><rect class="box" x="570" y="210" width="280" height="76" rx="10"/><text class="t-sm" x="588" y="237">命中且 enabled</text><text class="s" x="588" y="262">直接放行</text><path class="arr" d="M260,302 L260,340" marker-end="url(#a)"/><text class="lbl" x="272" y="326" text-anchor="start">miss</text><rect class="box" x="30" y="340" width="460" height="92" rx="10"/><text class="t-sm" x="48" y="367">查 t_tenant_product</text><text class="s" x="48" y="392">有效 → 回写缓存 → 放行</text><path class="arr" d="M490,386 L570,386" marker-end="url(#a)"/><rect class="box" x="570" y="348" width="280" height="76" rx="10"/><text class="t-sm" x="588" y="375">无记录 / 停用 / 过期</text><text class="s" x="588" y="400">→ 20006 该产品未开通</text><rect class="box" x="30" y="464" width="1060" height="52" rx="10"/><text class="s-xs" x="48" y="497" text-anchor="start">管理端开通 / 停用产品时删掉这条缓存：一致性由写操作负责，不靠 TTL 赌；key 必须带 tenantId。</text></svg>

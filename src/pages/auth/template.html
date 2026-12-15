@@ -1,0 +1,404 @@
+<h1>认证与令牌</h1>
+<p class="lede">一次登录，六个客户端通用；一张 token，三个服务都能验。关键在于：验签靠公钥分发，不靠共享密钥。</p>
+
+<h2>为什么是 RS256</h2>
+<p>
+  HS256 的问题是：所有服务都持有同一个密钥，任何一处泄露就等于全线失守。<b>RS256 签发用私钥、验签用公钥</b
+  >，公钥可以随便发——所以 Go、Python 服务不用调 server 就能自己验 token。
+</p>
+<table>
+  <tr>
+    <th>项</th>
+    <th>约定</th>
+  </tr>
+  <tr>
+    <td>算法</td>
+    <td><code>RS256</code>（RSA 2048）</td>
+  </tr>
+  <tr>
+    <td>私钥</td>
+    <td>只在 server 内存 / 环境变量里；<code>JWT_PRIVATE_KEY</code></td>
+  </tr>
+  <tr>
+    <td>公钥分发</td>
+    <td><code>GET /.well-known/jwks.json</code>（JWKS，含 <code>kid</code>）</td>
+  </tr>
+  <tr>
+    <td>公钥缓存</td>
+    <td>各服务启动时拉一次，之后按 <code>kid</code> 匹配；轮换后拉不到旧 <code>kid</code> 才重拉</td>
+  </tr>
+  <tr>
+    <td>有效期</td>
+    <td><code>exp</code> = 2 小时</td>
+  </tr>
+</table>
+
+<h2>token 里放什么</h2>
+<table>
+  <tr>
+    <th>字段</th>
+    <th>含义</th>
+    <th>谁在用</th>
+  </tr>
+  <tr>
+    <td><code>sub</code> / <code>userId</code></td>
+    <td>用户 ID</td>
+    <td>全部服务</td>
+  </tr>
+  <tr>
+    <td><code>tenantId</code></td>
+    <td>登录时选中的租户</td>
+    <td>server（业务）、cloud（配额归属）</td>
+  </tr>
+  <tr>
+    <td><code>platform</code></td>
+    <td>
+      <code>web</code> / <code>admin</code> / <code>desktop</code> / <code>android</code> / <code>wx</code> /
+      <code>alipay</code>
+    </td>
+    <td>server（判定入口与权限）、审计</td>
+  </tr>
+  <tr>
+    <td><code>roles</code></td>
+    <td>角色数组</td>
+    <td>server（<code>admin</code> 才能进管理台接口）</td>
+  </tr>
+  <tr>
+    <td><code>iat</code> / <code>exp</code> / <code>kid</code></td>
+    <td>签发时间 / 过期 / 密钥标识</td>
+    <td>验签</td>
+  </tr>
+</table>
+<div class="note">
+  token 是"门票"不是"身份证"：不放昵称、头像、手机号。用户信息变化不从 token 里读，改从 <code>GET /me</code> 读，避免旧
+  token 显示旧数据。
+</div>
+
+<h2>每个请求的四个头</h2>
+<table>
+  <tr>
+    <th>头</th>
+    <th>必需</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>Authorization: Bearer &lt;jwt&gt;</code></td>
+    <td>是（除登录/注册/健康检查）</td>
+    <td>—</td>
+  </tr>
+  <tr>
+    <td><code>X-Tenant-Id</code></td>
+    <td>多租户接口</td>
+    <td>
+      必须与 token 里的 <code>tenantId</code> <b>完全相等</b>，不等返回 <code>20005</code>。它是把 token
+      里的租户"显式写出来"的冗余校验，<b>不是切换开关</b>——换租户只能换 token（见下文）
+    </td>
+  </tr>
+  <tr>
+    <td><code>X-Client-Platform</code></td>
+    <td>建议</td>
+    <td>缺省按 <code>web</code>；用于审计与灰度</td>
+  </tr>
+  <tr>
+    <td><code>X-Request-Id</code></td>
+    <td>建议</td>
+    <td>等于 traceId，用于定位</td>
+  </tr>
+</table>
+
+<h2>多租户：切租户 = 换 token</h2>
+<p>
+  租户写在 token 里（<code>tenantId</code>），所以"换一个租户"这件事，物理上就是<b>换一张 token</b>。
+  没有"只换请求头"的做法：五个服务都靠本地验签拿到租户，它们不会（也不该）为了一个头去查库。
+</p>
+<div class="code">
+  <div class="ln">POST /api/v1/auth/tenant { "tenantId": "900731000000000031" }</div>
+  <div class="ln">Header: Authorization + X-Tenant-Id（旧租户）+ X-Client-Platform</div>
+  <div class="ln"></div>
+  <div class="ln">① 校验目标租户存在、未删除</div>
+  <div class="ln">② 校验你在 t_tenant_member 里（不在 → 20005，不泄露该租户是否存在）</div>
+  <div class="ln">③ 吊销当前 refresh，签发一对新令牌（tenantId 改为目标租户）</div>
+  <div class="ln">④ 返回结构与登录一致（accessToken / refreshToken / expiresIn / user）</div>
+</div>
+<table>
+  <tr>
+    <th>场景</th>
+    <th>怎么做</th>
+  </tr>
+  <tr>
+    <td>PC 端切租户</td>
+    <td>调 <code>POST /auth/tenant</code>，成功后整页刷新路由与权限，不清登录态</td>
+  </tr>
+  <tr>
+    <td>小程序 / 桌面端切租户</td>
+    <td>同上；新 refresh 覆盖本地旧值，并丢掉按旧租户缓存的数据（列表、配额、WebSocket 连接要重连）</td>
+  </tr>
+  <tr>
+    <td>登录时直接进某个租户</td>
+    <td
+      >登录请求体可带可选 <code>tenantId</code>；不带则进"最近使用"的租户，没有记录就进自己的
+      <code>personal</code> 租户</td
+    >
+  </tr>
+  <tr>
+    <td>被移出当前租户</td>
+    <td>下一次请求即 <code>20005</code>；客户端应提示并让用户在 <code>user.tenants</code> 里另选一个</td>
+  </tr>
+</table>
+<div class="note">
+  为什么不做"<code>X-Tenant-Id</code> 指向哪个租户就用哪个"：那等于每次请求都要回源查成员关系，五个服务都要连库；
+  而且一个被移出的人只要换个头就能继续读——租户隔离会退化成一个可以猜的参数。
+</div>
+
+<h2>user 结构只有一个</h2>
+<p>
+  注册、登录、刷新、切租户、<code>GET /me</code> 返回的是<b>同一个</b> <code>user</code> 对象，字段不多不少。
+  六个端只写一个类型定义，不做"这个接口少两个字段"的兼容。
+</p>
+<div class="code">
+  <div class="ln">"user": {</div>
+  <div class="ln" style="padding-left: 2ch">"userId": "900731000000000001",</div>
+  <div class="ln" style="padding-left: 2ch">"loginName": "keke2026",</div>
+  <div class="ln" style="padding-left: 2ch">"nickname": "小柯",</div>
+  <div class="ln" style="padding-left: 2ch">"avatarFileId": null,</div>
+  <div class="ln" style="padding-left: 2ch">"status": "active",</div>
+  <div class="ln" style="padding-left: 2ch">"platformRole": "none",</div>
+  <div class="ln" style="padding-left: 2ch">"currentTenantId": "900731000000000002",</div>
+  <div class="ln" style="padding-left: 2ch"
+    >"tenants": [{ "tenantId": "…002", "name": "小柯的个人空间", "type": "personal", "role": "owner" }],</div
+  >
+  <div class="ln" style="padding-left: 2ch">"products": ["game", "office", "ai", "git"]</div>
+  <div class="ln">}</div>
+</div>
+<table>
+  <tr>
+    <th>字段</th>
+    <th>说明</th>
+  </tr>
+  <tr>
+    <td><code>currentTenantId</code></td>
+    <td>本次 token 生效的租户；与 token 里的 <code>tenantId</code> 必须一致</td>
+  </tr>
+  <tr>
+    <td><code>tenants[].role</code></td>
+    <td>该用户在该租户里的角色，供"租户切换器"直接显示</td>
+  </tr>
+  <tr>
+    <td><code>products</code></td>
+    <td>当前租户已开通的产品 key 数组；切租户后要重新取，不能沿用</td>
+  </tr>
+  <tr>
+    <td><code>platformRole</code></td>
+    <td>
+      <code>none</code> / <code>platform_admin</code>；只管"能不能改产品定义、能不能看全平台租户"，与租户内 owner
+      是两件事，前端不许用一个 <code>roles</code> 数组把两者混在一起判
+    </td>
+  </tr>
+  <tr>
+    <td><code>avatarFileId</code></td>
+    <td>文件 ID，不是 URL；要显示时按需换 <code>/files/{id}/url</code>，不缓存直链</td>
+  </tr>
+</table>
+
+<h2>刷新：并发只发一次</h2>
+<figure class="figure">
+  <img src="./diagrams/auth-refresh.svg" alt="五个请求同时 20002 时，汇总到一个刷新闸门，只刷新一次" />
+  <figcaption>并发 20002 的正确解：一次刷新 + 五个重放，而不是五个请求各刷一次。</figcaption>
+</figure>
+<table>
+  <tr>
+    <th>凭证</th>
+    <th>存放</th>
+    <th>有效期</th>
+    <th>用途</th>
+  </tr>
+  <tr>
+    <td>accessToken</td>
+    <td>内存 + <code>localStorage</code></td>
+    <td>2h</td>
+    <td>每个请求</td>
+  </tr>
+  <tr>
+    <td>refreshToken</td>
+    <td><code>localStorage</code></td>
+    <td>7 天，用一次换新的</td>
+    <td>只调 refresh 接口</td>
+  </tr>
+</table>
+
+<h2>单点登录（同一账号进另一个端）</h2>
+<ol>
+  <li>端 A 调 <code>POST /api/v1/auth/sso/ticket</code>，拿到一次性票据（<b>30 秒有效、只能用一次</b>）。</li>
+  <li>端 A 把票据交给目标端（扫码 / 深链 / 粘贴）。</li>
+  <li>目标端调 <code>POST /api/v1/auth/sso/exchange</code>，用票据换自己的 token。</li>
+  <li>server 校验：票据存在、未过期、未使用、<code>platform</code> 与请求方匹配 → 立即标记已用。</li>
+</ol>
+<p>票据不是 token：它只能换一次、只活 30 秒、不能直接访问接口。这样即使票据被截获，窗口也极小。</p>
+
+<h2>设备注册与小程序</h2>
+<table>
+  <tr>
+    <th>场景</th>
+    <th>做法</th>
+  </tr>
+  <tr>
+    <td>桌面 / 安卓</td>
+    <td>
+      首次登录后 <code>POST /api/v1/devices</code> 登记
+      <code>deviceId</code>（本地持久化），后续请求带上；用于推送与"登录设备管理"
+    </td>
+  </tr>
+  <tr>
+    <td>微信小程序</td>
+    <td>
+      <code>wx.login()</code> 拿 <code>code</code> → <code>POST /api/v1/auth/wx</code>，server 换 openid
+      并建/查用户，返回 <b>同一套</b> token
+    </td>
+  </tr>
+  <tr>
+    <td>支付宝小程序</td>
+    <td>同上，路径 <code>/api/v1/auth/alipay</code>，<code>platform=alipay</code></td>
+  </tr>
+  <tr>
+    <td>管理台</td>
+    <td>
+      同一登录接口，<code>platform=admin</code>；<code>platformRole=platform_admin</code> 或至少一个租户里是 owner
+      才能登，两类的可见范围不同（见「租户与权限」）
+    </td>
+  </tr>
+</table>
+<p>
+  小程序登录不另开一套账号体系：openid 只是"第三方凭证"，交换出来仍然是平台 userId。所以小程序用户能在 web
+  上登录，也能进同一个租户。
+</p>
+
+<h2>接口清单</h2>
+<p>
+  本页只管<b>令牌</b>：签发、刷新、切换、验签。注册、登录、登出、改密、设备、扫码属于账号侧，清单一律以
+  「登录体系」为准，不在这里重复列一遍——两处都列，早晚会有一处忘改。要读"我现在是谁"，用
+  <code>GET /api/v1/auth/me</code>（同样列在那一页），返回的就是上面这个 <code>user</code>。
+</p>
+<table>
+  <tr>
+    <th>方法 路径</th>
+    <th>做什么</th>
+    <th>谁调</th>
+    <th>状态</th>
+  </tr>
+  <tr>
+    <td><code>GET /.well-known/jwks.json</code></td>
+    <td>公钥集合，用来本地验签</td>
+    <td>cloud / git / agent / tools / 六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/refresh</code></td>
+    <td>换一对新令牌（轮换）</td>
+    <td>六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/tenant</code></td>
+    <td>切到另一个已加入的租户，换一对新令牌</td>
+    <td>六端</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/sso/ticket</code></td>
+    <td>取一次性跳转票据</td>
+    <td>桌面 / 安卓 / web</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/auth/sso/exchange</code></td>
+    <td>用票据换本端令牌</td>
+    <td>目标端</td>
+    <td>稳定</td>
+  </tr>
+</table>
+
+<h2>JWKS 长什么样</h2>
+<div class="code">
+  <div class="ln">GET /.well-known/jwks.json</div>
+  <div class="ln">{</div>
+  <div class="ln" style="padding-left: 2ch">"keys": [</div>
+  <div class="ln" style="padding-left: 4ch"
+    >{ "kty": "RSA", "kid": "2026-01", "use": "sig", "alg": "RS256", "n": "sXch…", "e": "AQAB" },</div
+  >
+  <div class="ln" style="padding-left: 4ch"
+    >{ "kty": "RSA", "kid": "2025-11", "use": "sig", "alg": "RS256", "n": "tQ9m…", "e": "AQAB" }</div
+  >
+  <div class="ln" style="padding-left: 2ch">]</div>
+  <div class="ln">}</div>
+</div>
+<p>
+  多个 <code>kid</code> 并存是刻意的：轮换密钥时，新 token 用新 kid，旧 token 还能用旧 kid 验。 消费方按
+  <code>kid</code> 取公钥，本地缓存 12 小时，遇到未知 <code>kid</code> 才回源一次。
+</p>
+
+<h2>票据换令牌</h2>
+<div class="code">
+  <div class="ln">POST /api/v1/auth/sso/ticket { "platform": "web", "deviceId": "d-7a1f" }</div>
+  <div class="ln">→ { "code": 0, "data": { "ticket": "SSO-9c3f…", "expiresIn": 30 }, "traceId": "…" }</div>
+  <div class="ln"></div>
+  <div class="ln">POST /api/v1/auth/sso/exchange { "ticket": "SSO-9c3f…", "deviceId": "d-7a1f" }</div>
+  <div class="ln">→ 与登录完全相同的返回结构（accessToken / refreshToken / expiresIn / user）</div>
+</div>
+<p>
+  两次调用都必须带 <code>X-Client-Platform</code>，且必须与票据里的 <code>platform</code> 一致——
+  生成票据时声明给谁，就只允许谁换。不一致返回 <code>20012</code>。
+</p>
+
+<h2>身份相关错误码</h2>
+<table>
+  <tr>
+    <th>码</th>
+    <th>含义</th>
+    <th>出现在哪</th>
+  </tr>
+  <tr>
+    <td><code>20001</code></td>
+    <td>未登录或 token 无效</td>
+    <td>任何需要令牌的接口</td>
+  </tr>
+  <tr>
+    <td><code>20002</code></td>
+    <td>token 过期</td>
+    <td>任何需要令牌的接口（客户端据此触发刷新）</td>
+  </tr>
+  <tr>
+    <td><code>20003</code></td>
+    <td>权限不足</td>
+    <td>角色不满足</td>
+  </tr>
+  <tr>
+    <td><code>20005</code></td>
+    <td>租户不匹配</td>
+    <td>token 里的 <code>tenantId</code> 与 <code>X-Tenant-Id</code> 不一致</td>
+  </tr>
+  <tr>
+    <td><code>20011</code></td>
+    <td>刷新令牌无效或已吊销</td>
+    <td>refresh 接口</td>
+  </tr>
+  <tr>
+    <td><code>20012</code></td>
+    <td>票据无效、超时或已被使用</td>
+    <td>sso exchange、扫码确认</td>
+  </tr>
+</table>
+<div class="note">
+  只有 <code>20002</code> 才该触发刷新。<code>20001</code> 是"票据坏了"，刷新也救不回来，直接清凭证。
+  这两个码混用会让客户端陷入刷新死循环——这是接入时最常见的坑。
+</div>
+
+<h2>身份的边界</h2>
+<ul>
+  <li><b>验签在各服务本地完成</b>，不每请求回调 server——否则 server 一挂，全站不可用。</li>
+  <li>
+    <b>吊销靠短有效期</b>：不做黑名单表。要"立刻踢人"就缩短 <code>exp</code> 或改用户
+    <code>status</code>，业务接口每次读 <code>status</code>。
+  </li>
+  <li><b>权限判定在服务端</b>：客户端按钮置灰只是体验，不是安全。</li>
+  <li><b>密钥轮换</b>：JWKS 多 <code>kid</code> 并存，旧的保留一个刷新周期再下架。</li>
+</ul>

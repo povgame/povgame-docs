@@ -1,0 +1,24 @@
+<div class="pgsearch">
+  <div class="pgsearch-box" z-bind:class="open ? 'pgsearch-box on' : 'pgsearch-box'">
+    <input
+      ref="input"
+      class="pgsearch-input"
+      type="text"
+      placeholder="搜索文档  ⌘K"
+      autocomplete="off"
+      spellcheck="false"
+      z-bind="q"
+      z-on:input="onInput($event)"
+      z-on:focus="onFocus()"
+      z-on:blur="onBlur()"
+      z-on:keydown="onKey($event)"
+    />
+  </div>
+  <div class="pgsearch-panel" z-show="open" z-on:mousedown="hold($event)" z-on:click="pick($event)">
+    <div class="pgsearch-list" z-html="html"></div>
+    <div class="pgsearch-foot">
+      <span>↑↓ 选择</span><span>Enter 打开</span><span>Esc 关闭</span>
+      <span class="pgsearch-count" z-text="hint"></span>
+    </div>
+  </div>
+</div>

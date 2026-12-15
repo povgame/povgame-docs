@@ -1,0 +1,339 @@
+<h1>租户与权限</h1>
+<p class="lede">平台里每一行数据都挂在一个租户下。租户不是"公司"——它是<b>隔离边界 + 配额边界 + 权限边界</b>三合一。</p>
+
+<h2>三个概念别混</h2>
+<table>
+  <tr>
+    <th>概念</th>
+    <th>是什么</th>
+    <th>不是</th>
+  </tr>
+  <tr>
+    <td>用户（user）</td>
+    <td>一个人，一个账号</td>
+    <td>不是一个租户里的"席位"</td>
+  </tr>
+  <tr>
+    <td>租户（tenant）</td>
+    <td>数据归属与配额的边界；注册时自动建一个个人租户</td>
+    <td>不是"登录单位"（人可以属于多个租户）</td>
+  </tr>
+  <tr>
+    <td>成员（member）</td>
+    <td>用户在某租户里的身份与角色</td>
+    <td>不是一张可有可无的关系表——权限判定全靠它</td>
+  </tr>
+</table>
+<p>
+  为什么人和租户要分开：一个人既要有"自己的空间"（个人租户），也可能加入别人的空间（团队租户）。混成一张表，想加"团队"就得改所有业务表的外键。
+</p>
+
+<h2>一个请求怎么确定租户</h2>
+<figure class="figure">
+  <img src="./diagrams/tenancy-check.svg" alt="租户五检：token、请求头、一致性、成员表、请求上下文" />
+  <figcaption>租户五检：任何一检不过都是 20005，业务代码拿到的 tenantId 一定是验过的。</figcaption>
+</figure>
+<div class="note">
+  最容易被绕过的一点：接口参数里再出现一个 <code>tenantId</code>。只要 Service 信了这个参数，越权就成立了。规则是——<b
+    >租户只来自 token 与请求头，且必须与成员表对得上</b
+  >。
+</div>
+
+<h2>角色与权限</h2>
+<table>
+  <tr>
+    <th>动作</th>
+    <th>owner</th>
+    <th>admin</th>
+    <th>member</th>
+  </tr>
+  <tr>
+    <td>读写业务数据（文档、文件、对局）</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✓</td>
+  </tr>
+  <tr>
+    <td>邀请 / 移除成员</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+  </tr>
+  <tr>
+    <td>开通 / 停用产品</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+  </tr>
+  <tr>
+    <td>改租户名、配额上限</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✗</td>
+  </tr>
+  <tr>
+    <td>转让 / 解散租户</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✗</td>
+  </tr>
+</table>
+<p>角色只做"租户内"的粗粒度判断；"这条数据是不是你的"属于对象级校验，见「安全基线」。两者缺一不可。</p>
+
+<h2>平台管理员：另一个维度</h2>
+<p>
+  租户内角色和平台角色是<b>两套正交的东西</b>，不存在"平台 owner"这种层级。用户表上一列
+  <code>platform_role</code>（<code>none</code> / <code>platform_admin</code>）决定平台侧权限：
+</p>
+<table>
+  <tr>
+    <th>动作</th>
+    <th><code>platform_admin</code></th>
+    <th>租户 owner</th>
+  </tr>
+  <tr>
+    <td>改产品定义（<code>PATCH /products/{key}</code>）</td>
+    <td>✓</td>
+    <td>✗</td>
+  </tr>
+  <tr>
+    <td>看全平台租户列表</td>
+    <td>✓</td>
+    <td>✗（只看自己加入的）</td>
+  </tr>
+  <tr>
+    <td>进管理台</td>
+    <td>✓</td>
+    <td>✓，但只到自己租户范围</td>
+  </tr>
+  <tr>
+    <td>改自己租户的成员与开通</td>
+    <td>需先在该租户有成员行</td>
+    <td>✓</td>
+  </tr>
+</table>
+<p>
+  最后一行是重点：<b>平台管理员不是万能钥匙</b>。他不能凭平台身份读写某个租户的业务数据——那要看成员表，二者都不满足就是
+  <code>20005</code>。否则"平台管理员"会变成绕过租户隔离的后门。
+</p>
+
+<h2>产品授权：注解 + 拦截器</h2>
+<figure class="figure">
+  <img src="./diagrams/tenancy-product.svg" alt="产品准入判断：注解 → 拦截器 → Redis 缓存 → 数据库 → 放行或 20006" />
+  <figcaption>产品准入：缓存只记「已开通」，未命中才回库，管理端写操作负责删缓存。</figcaption>
+</figure>
+<p>
+  为什么用注解而不是网关映射：网关要维护"路径
+  →产品"表，加接口就得改两处；注解跟着代码走，不会漏。为什么加缓存：准入校验每个请求都跑，直接查库会把库打满。
+</p>
+<p>管理端停用产品后<b>主动删这个 key</b>，不靠 10 分钟自然过期——否则用户会看到"已经停了还能用"的十分钟窗口。</p>
+
+<h2>配额与计量</h2>
+<table>
+  <tr>
+    <th>资源</th>
+    <th>计量方式</th>
+    <th>超限</th>
+  </tr>
+  <tr>
+    <td>文件空间</td>
+    <td><code>t_quota.used_bytes</code> 按<b>逻辑大小</b>累加</td>
+    <td>30003 / 30004</td>
+  </tr>
+  <tr>
+    <td>秒传</td>
+    <td>物理只存一份（按 hash 定 key），但每个租户照常扣自己的逻辑配额</td>
+    <td>不做"共享抵扣"</td>
+  </tr>
+  <tr>
+    <td>AI 用量</td>
+    <td>每次调用记 token 数，按租户聚合进 <code>t_usage</code></td>
+    <td>60001</td>
+  </tr>
+  <tr>
+    <td>接口频率</td>
+    <td>Redis 计数：匿名 60/分、登录 300/分</td>
+    <td>90003</td>
+  </tr>
+</table>
+<p>
+  配额的本质是"你被允许用多少"，不是"硬盘实际剩多少"。所以秒传也扣配额——这条不写清，一定会被问"为什么重复文件还占空间"。
+</p>
+
+<h2>接口清单</h2>
+<table>
+  <tr>
+    <th>方法 路径</th>
+    <th>做什么</th>
+    <th>最低角色</th>
+    <th>状态</th>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/tenants</code></td>
+    <td>我加入的租户列表（含角色）</td>
+    <td>登录即可</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/tenants</code></td>
+    <td>新建团队租户，创建者自动成为 owner</td>
+    <td>登录即可</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/tenants/{tenantId}</code></td>
+    <td>租户详情（含 <code>products</code> 已开通列表、成员数、配额摘要）</td>
+    <td>member</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>PUT /api/v1/tenants/{tenantId}</code></td>
+    <td>改租户名</td>
+    <td>owner</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/products</code></td>
+    <td>平台全部产品定义（含 key、name、status）</td>
+    <td>登录即可</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/tenants/{tenantId}/members</code></td>
+    <td>成员列表（分页）</td>
+    <td>member</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/tenants/{tenantId}/members</code></td>
+    <td>加成员（按 loginName 邀请直接加入）</td>
+    <td>admin</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>PUT /api/v1/tenants/{tenantId}/members/{userId}</code></td>
+    <td>改角色</td>
+    <td>owner</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>DELETE /api/v1/tenants/{tenantId}/members/{userId}</code></td>
+    <td>移除成员</td>
+    <td>admin（owner 只能由 owner 移除）</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>PUT /api/v1/tenants/{tenantId}/products</code></td>
+    <td>开通 / 停用产品，传全量 key 列表</td>
+    <td>admin</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>GET /api/v1/tenants/{tenantId}/quota</code></td>
+    <td>配额与已用量</td>
+    <td>member</td>
+    <td>稳定</td>
+  </tr>
+  <tr>
+    <td><code>POST /api/v1/tenants/{tenantId}/transfer</code></td>
+    <td>转让 owner</td>
+    <td>owner</td>
+    <td>稳定</td>
+  </tr>
+</table>
+<p>
+  <code>{tenantId}</code> 只能是<b>当前令牌里的那个租户</b>：路径里的 ID、请求头 <code>X-Tenant-Id</code>、token 里的
+  <code>tenantId</code> 三者必须完全相等，任何一个不等都是 <code>20005</code>。要操作另一个租户，先调
+  <code>POST /api/v1/auth/tenant</code> 换一对令牌（见「认证与令牌」）—— 租户写在 token
+  里，服务本地验签就能定租户，不为一个请求头去查库。这是最容易被绕过的一道门：只在 body 里传租户
+  id、不校验归属，等于把别人的数据交出去。
+</p>
+
+<h2>加成员</h2>
+<p><code>POST /api/v1/tenants/{tenantId}/members</code></p>
+<table>
+  <tr>
+    <th>字段</th>
+    <th>类型</th>
+    <th>必填</th>
+    <th>约束</th>
+  </tr>
+  <tr>
+    <td><code>loginName</code></td>
+    <td>string</td>
+    <td>是</td>
+    <td>被邀请人必须已存在；不存在返回 <code>20009</code>（不回显"用户不存在"）</td>
+  </tr>
+  <tr>
+    <td><code>role</code></td>
+    <td>string</td>
+    <td>否</td>
+    <td><code>admin</code> / <code>member</code>，缺省 <code>member</code>；<b>不能传 owner</b>，转让走专用接口</td>
+  </tr>
+</table>
+<div class="code">
+  <div class="ln">{</div>
+  <div class="ln" style="padding-left: 2ch">"code": 0,</div>
+  <div class="ln" style="padding-left: 2ch">"message": "ok",</div>
+  <div class="ln" style="padding-left: 2ch">"data": {</div>
+  <div class="ln" style="padding-left: 4ch">"userId": "900731000000000017",</div>
+  <div class="ln" style="padding-left: 4ch">"loginName": "lin2026",</div>
+  <div class="ln" style="padding-left: 4ch">"nickname": "小林",</div>
+  <div class="ln" style="padding-left: 4ch">"role": "member",</div>
+  <div class="ln" style="padding-left: 4ch">"joinedAt": "2026-12-11T10:20:30+08:00"</div>
+  <div class="ln" style="padding-left: 2ch">},</div>
+  <div class="ln" style="padding-left: 2ch">"traceId": "a71c3f9e02d4"</div>
+  <div class="ln">}</div>
+</div>
+<p>
+  同一个人重复加入返回当前成员记录（幂等），不报错——成员表上有 <code>uk_tenant_user</code>。
+  被移除的成员再次请求，令牌里的租户不成立，直接 <code>20005</code>。
+</p>
+
+<h2>开通与停用产品</h2>
+<div class="code">
+  <div class="ln">PUT /api/v1/tenants/{tenantId}/products</div>
+  <div class="ln">{ "products": ["game", "office", "ai"] } ← 全量覆盖，不是增量</div>
+  <div class="ln"></div>
+  <div class="ln">→ 停用 git 之后，git 的接口返回 20006</div>
+</div>
+<div class="note">
+  传全量列表而不是 <code>add</code> / <code>remove</code> 两个接口，是为了<b>幂等</b>：客户端重试一次不会产生
+  "加两次又删一次"的结果。同时服务端必须<b>删掉该租户的准入缓存 key</b>，否则会有最长 10 分钟的窗口还能用。
+</div>
+
+<h2>审计：三件事必须能回答</h2>
+<div class="note">
+  任何一张业务表，都要能回答：<b>这是哪个租户的（<code>tenant_id</code>）、这是谁做的（<code>*_user_id</code>）、什么时候发生的（<code>created_at</code>）</b>。缺任何一项，补数据迁移的代价远大于现在多写三列。
+</div>
+<table>
+  <tr>
+    <th>记录</th>
+    <th>放哪</th>
+    <th>用途</th>
+  </tr>
+  <tr>
+    <td><code>t_login_log</code></td>
+    <td>identity</td>
+    <td>异常登录排查、撞库发现</td>
+  </tr>
+  <tr>
+    <td>业务操作</td>
+    <td>各业务表自带 <code>*_user_id + created_at</code></td>
+    <td>谁改的、什么时候改的</td>
+  </tr>
+  <tr>
+    <td>请求链路</td>
+    <td>日志里的 <code>traceId</code></td>
+    <td>从一次报障串到具体 SQL</td>
+  </tr>
+</table>
+
+<h2>新业务接入租户的检查单</h2>
+<ol>
+  <li>建表带 <code>tenant_id</code>、<code>created_by</code>、<code>created_at</code>、<code>deleted</code>。</li>
+  <li>接口标 <code>@RequireProduct</code>（如果它属于某个产品）。</li>
+  <li>查询一律带 <code>tenant_id</code> 条件，不靠"默认只有一个租户"。</li>
+  <li>跨租户共享的东西（如文件内容块）只共享字节，不共享元数据与权限。</li>
+  <li>需要费用的能力（AI、存储）先接配额，再接业务。</li>
+</ol>
